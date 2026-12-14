@@ -504,6 +504,74 @@ function load() {
     eq('and its units come out in order', like.units, ['\u0628', 'i', '|', 'i']);
     eq('units map to the model\'s own token ids', likeAdapter.unitIds(like.units).ids, [3, 4, 1, 4]);
 
+    /* The live units() is ASYNC: it returned a Promise, whose Object.keys()
+       is empty and whose prototype is then/catch/finally. Read synchronously it
+       looked "unrecognised"; awaited, the units are there. Every reference
+       lookup goes through the same rule (value or Promise of one). */
+    const asyncRefAdapter = MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create: () => Promise.resolve({
+            model: () => Promise.resolve({
+              tokens: ['', '|', 'a', '\u0628', 'i'], sampleClips: [],
+              calibration: { heads: {} },
+              listen: () => Promise.resolve({ chunks: {} }),
+              reference: (function () {
+                var done = false;
+                return {
+                  get isDownloaded() { return done; },
+                  fetch: () => { done = true; return Promise.resolve(); },
+                  units: (sg, ay) => {
+                    if (!done) return Promise.resolve(null);
+                    if (sg === 1 && ay === 1) return Promise.resolve(['\u0628', 'i', '|', 'i']);
+                    if (sg === 1 && ay === 2) {
+                      // a Promise resolving to an array-like object
+                      var vals = ['\u0628', 'i'];
+                      var o = { length: vals.length };
+                      vals.forEach(function (v, i) { o[i] = v; });
+                      return Promise.resolve(o);
+                    }
+                    return Promise.resolve(null);
+                  },
+                  words: (sg, ay) => Promise.resolve(
+                    sg === 1 && ay === 1 ? ['w1', 'w2'] : null),
+                  crossAyah: () => Promise.resolve(false),
+                  names: () => Promise.resolve(null)
+                };
+              })()
+            })
+          })
+        }
+      },
+      key: 'k'
+    });
+    await asyncRefAdapter.load();
+    await asyncRefAdapter.fetchReference();
+    const aUnits = await asyncRefAdapter.expectedUnits(1, 1);
+    eq('a Promise of units is awaited', aUnits.source, 'array');
+    eq('and its units come out in order', aUnits.units, ['\u0628', 'i', '|', 'i']);
+    eq('and map to the model\'s own token ids',
+      asyncRefAdapter.unitIds(aUnits.units).ids, [3, 4, 1, 4]);
+    const aLike = await asyncRefAdapter.expectedUnits(1, 2);
+    eq('a Promise of an array-like is awaited too', aLike.source, 'array-like');
+    eq('and the units are read out of it', aLike.units, ['\u0628', 'i']);
+    eq('an empty answer stays null, not an empty list',
+      await asyncRefAdapter.expectedUnits(2, 282), null);
+    const aRef = await asyncRefAdapter.reference(1, 1);
+    eq('reference() resolves too', aRef.units, ['\u0628', 'i', '|', 'i']);
+    eq('words() resolves', await asyncRefAdapter.expectedWords(1, 1), ['w1', 'w2']);
+    eq('crossAyah() resolves', await asyncRefAdapter.crossesAyah(1, 1), false);
+    // before it is awaited, an async lookup is a thenable — which is why a
+    // synchronous reader got an "unrecognised" object with keys then/catch/finally
+    const pending = asyncRefAdapter.expectedUnits(1, 1);
+    eq('an async lookup is a thenable until awaited', typeof pending.then, 'function');
+    await pending;
+    eq('and the raw value behind it is recorded after awaiting',
+      [asyncRefAdapter.rawReferenceValue().isArray,
+       asyncRefAdapter.rawReferenceValue().length,
+       asyncRefAdapter.rawReferenceValue().first],
+      [true, 4, '\u0628']);
+
     // a unit not in the vocabulary is refused by name, never given an id
     const unknown = likeAdapter.unitIds(['\u0628', '\u0637']);
     eq('an unknown unit yields no ids', unknown.ids, null);

@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 98 + 50 + 61 + 44 = 544 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 109 + 50 + 61 + 44 = 555 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **98** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **109** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -729,122 +729,7 @@ ALL CHECKS PASSED
 ### `ai.test.js`
 
 ```
-
-
-1. no SDK, no key: refusals, not fake success
-  ✓ without the SDK the load fails with sdk_unavailable
-  ✓ with an SDK but no key: sdk_unavailable (client surface missing)
-  ✓ with a real client surface but no key: key_missing
-  ✓ listen() before load() is model_not_loaded
-
-2. the adapter loads from the documented surface only
-  ✓ status before load
-  ✓ the client was created exactly once
-  ✓ the key was passed through
-  ✓ the model was asked for once
-  ✓ it reports itself loaded
-  ✓ it reports the token vocabulary it was given
-  ✓ it notices the reference data is present
-  ✓ and says what kind of thing the reference is
-  ✓ and lists the model's own keys, so a missing call can be named
-  ✓ and counts the sample clips
-  ✓ before the fetch, the lookup refuses by name
-  ✓ and expectedUnits() says why
-  ✓ the status shows the reference is not here yet
-  ✓ fetchReference() fetches once
-  ✓ the status now says downloaded
-  ✓ an ayah of the reference resolves
-  ✓ its words come through as the reference gives them
-  ✓ crossing is reported as the reference says
-  ✓ an ayah that is not in it resolves to null
-  ✓ a second fetch downloads nothing
-  ✓ calibration is copied from the model, at runtime
-  ✓ calibration is a fresh copy on every call
-  ✓ no 0.61 threshold is baked into the adapter source
-
-3. a take becomes STE-shaped results, never a verdict
-  ✓ the silence setting reaches the SDK
-  ✓ every chunk was reported
-  ✓ the summary counts chunks
-  ✓ every token of the take is in the summary
-  ✓ and so is the phone sequence
-  ✓ the summary carries the take boundaries
-  ✓ the last text is kept
-  ✓ the final chunk is marked final
-  ✓ a result names the model
-  ✓ three tokens became three tokens
-  ✓ token times are milliseconds, as documented
-  ✓ token peak and end are carried
-  ✓ token confidence is carried
-  ✓ token names survive
-  ✓ words kept their timing
-  ✓ settled is a count, not a boolean
-  ✓ there is no score anywhere in a result
-  ✓ evidence names only known heads
-  ✓ the unknown head was dropped
-  ✓ every evidence item is an ai_model reading
-  ✓ evidence carries the raw log-prob, not a judgement
-
-3b. prefetch, diagnose and the ayah report the rules require
-  ✓ prefetch goes through the client
-  ✓ and reports progress
-  ✓ diagnose reports the key
-  ✓ and the model state
-  ✓ the take reports the ayah STE already knew
-  ✓ and the summary says it was reported
-  ✓ no ayah known: nothing is reported
-  ✓ and the summary says so
-  ✓ the adapter exposes prefetch / diagnose
-
-4. the core refuses a model that tries to judge
-  ✓ a result with a score is refused
-  ✓ a result with a verdict is refused
-  ✓ a result with "wrong" is refused
-  ✓ a clean result passes
-  ✓ an adapter without listen() is refused
-  ✓ no attached model still means ai_unavailable
-
-5. the shapes a live model actually gave (2026-12-14)
-  ✓ an array token vocabulary is counted as an array
-  ✓ a session with no readable chunks gives a code, not a TypeError
-  ✓ and the refusal names the keys the session did have
-  ✓ the first sample clip is handed to the page
-  ✓ the clip reaches model.listen as `from`
-  ✓ and the silence setting still reaches it
-  ✓ a pull-shaped chunks() is read to the end
-  ✓ and every chunk reaches the page
-  ✓ a session that is async-iterable is read
-  ✓ and its chunk reaches the page
-  ✓ a reference that hands back an object with units
-  ✓ and says where it got them
-  ✓ an ayah the reference does not have is null, not an empty list
-  ✓ the probe can name the model's own keys
-  ✓ an array-like reference value is read
-  ✓ and its units come out in order
-  ✓ units map to the model's own token ids
-  ✓ an unknown unit yields no ids
-  ✓ and the refusal names it
-  ✓ an unrecognised reference shape says so
-  ✓ and carries no units rather than a guess
-  ✓ a live chunk parses
-  ✓ its phones survive in order
-  ✓ a token with no time keeps null, never a number
-  ✓ an empty heads object yields no evidence, not a fake one
-  ✓ settled is still a count
-  ✓ a nameless token takes its name from the vocabulary
-  ✓ no take silently falls back to the microphone
-
-6. the madd numbers come from the calibration, as data
-  ✓ the unit is the model's own
-  ✓ the minimum short vowels is the model's own
-  ✓ the cut is copied from the calibration
-  ✓ and the preset it came from is named
-  ✓ no calibration means no madd numbers
-  ✓ no 9.433 is baked into the adapter
-  ✓ and no 23.6 either
-
-============================================================
-Phase 5 AI adapter tests: 98/98 passed
+Phase 5 AI adapter tests: 109/109 passed
 ALL CHECKS PASSED
 ```
 
@@ -1144,3 +1029,43 @@ Also fixed while here: `referenceStatus()` used to answer `hasReference: true` w
 `downloaded`, and which of its five functions exist — and a probe method returns the
 shape of the last raw value (`type`, `length`, `ownKeys`, `protoNames`, `first`), so
 the next unexpected shape names itself instead of hiding behind "unrecognised".
+
+## The reference, third look: it was a Promise
+
+The second look's "array-like object with empty keys" was wrong. A Promise has an
+empty `Object.keys()` and a prototype of `then`/`catch`/`finally`, which is
+exactly what the probe printed for `rawUnits1_1` — so `units()` had returned a
+Promise and the adapter had read it synchronously and called it unrecognised.
+There was never an argument or a shape problem.
+
+`expectedUnits()` now awaits a thenable (`isThenable(v)` → `Promise.resolve(v)`)
+and then reads the resolved value with the same four-shape reader (`array`,
+`object.units`, array-like, `.get(0)`), still refusing with `keysOf` + `length`.
+A plain synchronous array or array-like is accepted as well, through
+`Promise.resolve`, so the earlier tests keep passing unchanged. `reference()`,
+`expectedWords()` and `crossesAyah()` follow the same rule: a value or a Promise
+of one. `lastRawReference` now records the RESOLVED value, so
+`rawReferenceValue()` describes the units array (`isArray: true, length: 4`)
+rather than a thenable.
+
+The page probe (`btnAiProbe` in `ste/ste-test.html`) now awaits all five lookups
+with `Promise.all` before dumping, and adds `ref1_1`; `ids1_1` is computed from
+the resolved units.
+
+New checks (ai suite 98 → 109): a fake reference whose `units()` returns
+`Promise.resolve(units)`, one that resolves to an array-like, and one whose
+`words()`/`crossAyah()` are Promises. They assert `expectedUnits` resolves to
+`['ب','i','|','i']` with `source: 'array'`, `unitIds` → `[3,4,1,4]`, the
+array-like case resolving to `source: 'array-like'`, `null` for an ayah the
+reference does not have, and — critically — that an async lookup is a thenable
+until awaited and that the raw value recorded afterwards is the array.
+
+**Suites after this work:** ai 109, all others unchanged. Total
+**144 + 91 + 56 + 109 + 50 + 61 + 44 = 555**.
+
+**What is still not known:** the resolved units of a live 1:1 have NOT been
+observed yet — the probe must be re-run in the page. The docs' worked example
+says 24 unit ids for 1:1 (`[3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,11,31,7,35,25]`,
+`|` = 1 at positions 5, 10, 18); until the page shows it, that is documentation,
+not a measurement. `chunk.heads` is still `{}` on every chunk, so there is still
+no scorable evidence and nothing can claim a score.

@@ -358,19 +358,39 @@
       else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
       else if (ref[surah] !== undefined) got = ref[surah][ayah];
       if (got === null || typeof got === 'undefined') return null;
+      /* The live reference's units() is ASYNC: it returned a Promise, and
+         Object.keys() on a Promise is [] with a prototype of
+         then/catch/finally — which is exactly what the probe saw. Await it,
+         then read the shape. */
+      if (isThenable(got)) {
+        return Promise.resolve(got).then(function (v) {
+          if (v === null || typeof v === 'undefined') return null;
+          lastRawReference = v;
+          return recogniseUnits(v);
+        });
+      }
       lastRawReference = got;
-      // A reference may hand back units directly, as a plain array …
+      return recogniseUnits(got);
+    }
+
+    function isThenable(v) {
+      return !!v && (typeof v === 'object' || typeof v === 'function') &&
+        typeof v.then === 'function';
+    }
+
+    /* The shape of whatever a reference gave for an ayah. Pure, synchronous. */
+    function recogniseUnits(got) {
+      // A plain array …
       if (Array.isArray(got)) return { units: got.slice(), source: 'array' };
-      // … or as an array-LIKE object. A live reference (2026-12-14) returned an
-      // object whose Object.keys() was empty even though it held the ayah's
-      // units, so the length and the indexed getter are the way in.
-      var liked = arrayLike(got);
-      if (liked) return { units: liked, source: 'array-like' };
+      // … objects with a units array …
       if (got && Array.isArray(got.units)) {
         return { units: got.units,
           words: Array.isArray(got.words) ? got.words : null,
           source: 'object.units' };
       }
+      // … or an array-LIKE object: a numeric length and indexed access.
+      var liked = arrayLike(got);
+      if (liked) return { units: liked, source: 'array-like' };
       if (got && typeof got.get === 'function') {
         var viaGet = arrayLike(got.get(0));
         if (viaGet) return { units: viaGet, source: 'object.get' };
@@ -431,20 +451,31 @@
       return { ids: ids };
     }
 
+    /* The same async rule applies to every reference lookup: words() and
+       crossAyah() return Promises too. A value, or a Promise of one. */
+    function unwrap(got, check) {
+      if (isThenable(got)) {
+        return Promise.resolve(got).then(function (v) { return check(v); });
+      }
+      return check(got);
+    }
+
     /** The words of an ayah, when the reference can give them. */
     function expectedWords(surah, ayah) {
       var ref = model && model.reference;
       if (!ref || ref.isDownloaded === false || typeof ref.words !== 'function') return null;
-      var got = ref.words(surah, ayah);
-      return Array.isArray(got) ? got : null;
+      return unwrap(ref.words(surah, ayah), function (got) {
+        return Array.isArray(got) ? got : null;
+      });
     }
 
     /** Whether the model's reference counts an ayah across the surah boundary. */
     function crossesAyah(surah, ayah) {
       var ref = model && model.reference;
       if (!ref || ref.isDownloaded === false || typeof ref.crossAyah !== 'function') return null;
-      var got = ref.crossAyah(surah, ayah);
-      return typeof got === 'boolean' ? got : null;
+      return unwrap(ref.crossAyah(surah, ayah), function (got) {
+        return typeof got === 'boolean' ? got : null;
+      });
     }
 
     /* The madd block of the calibration, copied as data and never interpreted
@@ -476,9 +507,12 @@
      * Returns null when the reference has not been fetched — never a guess.
      */
     function reference(surah, ayah) {
+      function shape(e) {
+        if (!e || !Array.isArray(e.units)) return null;
+        return { units: e.units, words: e.words || null };
+      }
       var got = expectedUnits(surah, ayah);
-      if (!got || !Array.isArray(got.units)) return null;
-      return { units: got.units, words: got.words || null };
+      return isThenable(got) ? Promise.resolve(got).then(shape) : shape(got);
     }
 
     /* Turn one SDK chunk into STE's contract, or null if it carries nothing.

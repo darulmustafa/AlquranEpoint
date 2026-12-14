@@ -1042,29 +1042,39 @@
         return out;
       }
       var st = adapter.status();
-      var report = {
-        status: st,
-        // the model object's own properties and its prototype's functions
-        model: adapter.shape ? adapter.shape() : null,
-        rawReference: describe(adapter.rawReference ? adapter.rawReference() : null),
-        // what the reference object itself says about its state
-        referenceStatus: adapter.referenceStatus ? adapter.referenceStatus() : null,
-        madd: adapter.maddCalibration ? adapter.maddCalibration() : null,
-        // three real ayahs, plus one that does not exist, so a null is
-        // distinguishable from a shape this code does not recognise
-        units1_1: describe(adapter.expectedUnits(1, 1)),
-        rawUnits1_1: adapter.rawReferenceValue ? adapter.rawReferenceValue() : null,
-        ids1_1: (function () {
-          var e = adapter.expectedUnits(1, 1);
-          return e && e.units ? adapter.unitIds(e.units) : null;
-        })(),
-        words1_1: describe(adapter.expectedWords ? adapter.expectedWords(1, 1) : null),
-        units2_255: describe(adapter.expectedUnits(2, 255)),
-        unitsNonExistent: describe(adapter.expectedUnits(115, 1))
-      };
-      out.style.display = 'block';
-      out.textContent = JSON.stringify(report, null, 2);
-      $('aiProbeMsg').textContent = 'রেফারেন্সের আসল গঠন নিচে — এই JSON কপি করুন।';
+      /* Every reference lookup may be a Promise (the live units() was one), so
+         the probe awaits each of them with Promise.resolve. */
+      Promise.all([
+        Promise.resolve(adapter.reference(1, 1)),
+        Promise.resolve(adapter.expectedUnits(1, 1)),
+        Promise.resolve(adapter.expectedWords ? adapter.expectedWords(1, 1) : null),
+        Promise.resolve(adapter.expectedUnits(2, 255)),
+        Promise.resolve(adapter.expectedUnits(115, 1))
+      ]).then(function (r) {
+        var e11 = r[1];
+        return {
+          status: st,
+          // the model object's own properties and its prototype's functions
+          model: adapter.shape ? adapter.shape() : null,
+          rawReference: describe(adapter.rawReference ? adapter.rawReference() : null),
+          // what the reference object itself says about its state
+          referenceStatus: adapter.referenceStatus ? adapter.referenceStatus() : null,
+          madd: adapter.maddCalibration ? adapter.maddCalibration() : null,
+          ref1_1: describe(r[0]),
+          units1_1: describe(e11),
+          rawUnits1_1: adapter.rawReferenceValue ? adapter.rawReferenceValue() : null,
+          ids1_1: e11 && e11.units ? adapter.unitIds(e11.units) : null,
+          words1_1: describe(r[2]),
+          units2_255: describe(r[3]),
+          unitsNonExistent: describe(r[4])
+        };
+      }).then(function (report) {
+        out.style.display = 'block';
+        out.textContent = JSON.stringify(report, null, 2);
+        $('aiProbeMsg').textContent = 'রেফারেন্সের আসল গঠন নিচে — এই JSON কপি করুন।';
+      }).catch(function (err) {
+        say('রেফারেন্স পরীক্ষা ব্যর্থ: ' + (err.code || err.message), 'bad-text');
+      });
     });
 
     $('btnAiDiagnose').addEventListener('click', function () {
