@@ -384,7 +384,9 @@
     if (bar) bar.hidden = !isPara;
     if (!isPara && tracker && tracker.listening) tracker.stop();
     var fontRow = document.querySelector('.font-row');
-    if (fontRow) fontRow.hidden = !isPara;      // page layout has its own controls
+    // A mushaf page's type size is fixed by the page itself (see fitMushaf),
+    // so a size slider there would only lie. It belongs to the card view.
+    if (fontRow) fontRow.hidden = !(state.current && state.current.type === 'page');
     var card = document.getElementById('audioAnalysis');
     if (card) card.hidden = false;              // signal test stays available
   }
@@ -538,11 +540,16 @@
       var wordIndex = 0;
       pageData.forEach(function (pg) {
         ensureFont(pg.font);
+        // The surah band / basmalah have their own face. Without this the band
+        // was drawn from a font nobody had loaded — the hollow box the user saw
+        // on page 1.
+        ensureFont('QCF4_QBSML');
         html.push('<section class="mushaf-page" data-page="' + pg.page +
           '" data-font="' + pg.font + '">');
         html.push('<div class="mp-head"><span class="mp-name">' +
           (pg.surahs && pg.surahs.length ? arabicSurahName(pg.surahs[0].id) : '') +
           '</span><span class="mp-num">' + pg.page + '</span></div>');
+        html.push('<div class="mp-body" style="--mp-lines:' + pg.lines.length + '">');
         pg.lines.forEach(function (line) {
           var cls = 'mp-line';
           if (line.words.length && line.words[0].type === 'quarter') cls += ' mp-quarter';
@@ -580,8 +587,13 @@
               '" data-vk="' + (w.verse_key || '') +
               '" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
           }).join(' ');
-            html.push('<div class="' + cls + '">' + inner + '</div>');
+            // The inner span is what the fitter measures: an inline-block has
+            // its content's width, so "how wide is this printed line" becomes
+            // an exact number even while the font size is still a guess.
+            html.push('<div class="' + cls + '"><span class="mp-linespan">' +
+              inner + '</span></div>');
         });
+        html.push('</div>');
         html.push('</section>');
       });
       container.innerHTML = html.join('');
@@ -589,7 +601,12 @@
         var fam = pg.getAttribute('data-font');
         if (fam) pg.style.fontFamily = '"' + fam + '", "Amiri Quran", serif';
       });
-      applyMushafFontSize();
+      // Fit before the first paint, and again once the glyph fonts arrive (a
+      // font swap changes every width).
+      fitMushaf(container);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function () { fitMushaf(container); });
+      }
       verifyFonts(container);
       if (mode === 'surah') appendSurahTranslations(container);
   }
@@ -639,46 +656,116 @@
   /* A private-use glyph in the WRONG font is an empty box, and the browser
      reports "font loaded" even for a font that lacks the glyph. So measure:
      if the width of a glyph in its declared font equals the width in a font
-     that certainly lacks it, the glyph is not there — then show real Arabic
-     text instead of a wall of boxes. */
+     that certainly lacks it, the glyph is not being drawn.
+     Crucially, WAIT for the font first. The @font-face rules are injected per
+     page, so a check that runs immediately would measure the fallback, call a
+     perfectly good page broken, and replace it with plain text — the opposite
+     of what was asked. */
   function verifyFonts(container) {
     if (!document.fonts || !document.fonts.load) return;
-    var pages = container.querySelectorAll('.mushaf-page');
-    pages.forEach(function (pg) {
-      var line = pg.querySelector('.mp-line');
-      var word = line && line.querySelector('.mp-w');
-      if (!word) return;
+    var pages = Array.prototype.slice.call(container.querySelectorAll('.mushaf-page'));
+    var checks = pages.map(function (pg) {
       var family = pg.getAttribute('data-font') || '';
-      var glyph = word.textContent;
-      var probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;font-size:40px;white-space:pre';
-      probe.textContent = glyph;
-      document.body.appendChild(probe);
-      probe.style.fontFamily = '"' + family + '"';
-      var withFont = probe.getBoundingClientRect().width;
-      probe.style.fontFamily = '"NoSuchFontXYZ"';
-      var without = probe.getBoundingClientRect().width;
-      document.body.removeChild(probe);
-      if (Math.abs(withFont - without) < 1) {
-        // font missing → readable text, and say why once
-        pg.querySelectorAll('.mp-w, .mp-surah-band, .mp-bismillah').forEach(function (el) {
-          if (el.dataset.text) el.textContent = el.dataset.text;
-        });
-        pg.classList.add('mp-text-fallback');
-        if (!verifyFonts._warned) {
-          verifyFonts._warned = true;
-          toast('মুসহাফ ফন্ট লোড হয়নি — সাধারণ আরবি লেখায় দেখানো হচ্ছে');
-        }
-      }
+      if (!family) return null;
+      var loaded;
+      try { loaded = document.fonts.load('40px "' + family + '"'); } catch (e) { loaded = null; }
+      return Promise.resolve(loaded)
+        .then(function () { probeFont(pg, family); })
+        .catch(function () { /* a probe must never break the page */ });
+    });
+    Promise.all(checks).then(function () {
+      fitMushaf(container);     // sizes change when a font arrives late
     });
   }
 
-  function applyMushafFontSize() {
-    var size = state.fontSize || 30;
-    document.querySelectorAll('.mushaf-page').forEach(function (pg) {
-      pg.style.setProperty('--mp-size', Math.round(size * 1.05) + 'px');
+  function probeFont(pg, family) {
+    var line = pg.querySelector('.mp-line');
+    var word = line && line.querySelector('.mp-w');
+    if (!word) return;
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:40px;white-space:pre';
+    probe.textContent = word.textContent;
+    document.body.appendChild(probe);
+    probe.style.fontFamily = '"' + family + '"';
+    var withFont = probe.getBoundingClientRect().width;
+    probe.style.fontFamily = 'NoSuchFontXYZ';
+    var without = probe.getBoundingClientRect().width;
+    document.body.removeChild(probe);
+    if (!(Math.abs(withFont - without) < 1)) return;   // this font draws it
+
+    // Genuinely missing (blocked, offline, 404) → readable Arabic text.
+    pg.querySelectorAll('.mp-w, .mp-surah-band, .mp-bismillah').forEach(function (el) {
+      if (el.dataset.text) el.textContent = el.dataset.text;
+    });
+    pg.classList.add('mp-text-fallback');
+    if (!verifyFonts._warned) {
+      verifyFonts._warned = true;
+      toast('মুসহাফ ফন্ট লোড হয়নি — সাধারণ আরবি লেখায় দেখানো হচ্ছে');
+    }
+  }
+
+  /* Fit a printed page to the phone.
+     A mushaf page is a FIXED number of lines (15; pages 1–2 have 8). The type
+     size is therefore not a taste setting — it is whatever makes the widest
+     printed line fit the card. Choose it any other way and the lines wrap,
+     which is exactly what turned the reader's page into scattered words.
+     Each page is fitted to its OWN widest line, so a page of short verses still
+     fills the width; within a para the pages differ by about a pixel. */
+  var MP_MIN = 13;     // below this the harakat stop being legible
+  var MP_MAX = 40;
+  /* The widest printed line in the whole 604-page mushaf, from the QCF4 font
+     metrics: 17.88 em (page 577). Only a fallback for when nothing could be
+     measured (a hidden tab reports zero rects). */
+  var MP_MAX_LINE_EM = 18;
+
+  function fitMushaf(container) {
+    container = container || $('ayahsContainer');
+    if (!container) return;
+    var pages = Array.prototype.slice.call(container.querySelectorAll('.mushaf-page'));
+    if (!pages.length) return;
+
+    var holder = pages[0].parentElement;
+    // clientWidth excludes padding; minus the card's own horizontal padding.
+    var avail = Math.max(200, (holder ? holder.clientWidth : window.innerWidth) - 24);
+
+    pages.forEach(function (pg) {
+      pg.style.width = avail + 'px';
+      var spans = Array.prototype.slice.call(pg.querySelectorAll('.mp-linespan'));
+      if (!spans.length) return;
+
+      // Measure at one reference size, then scale: width is linear in font size.
+      var REF = 100;
+      pg.style.setProperty('--mp-size', REF + 'px');
+      var widest = 0;
+      spans.forEach(function (sp) {
+        widest = Math.max(widest, sp.getBoundingClientRect().width || 0);
+      });
+
+      // The measurement is the answer: this page's widest printed line exactly
+      // filling the card. The 18-em constant only covers a failed measurement —
+      // capping every page with it would make a page of short verses tiny.
+      var size = widest
+        ? Math.floor((avail / widest) * REF)
+        : Math.floor(avail / MP_MAX_LINE_EM);
+      size = Math.max(MP_MIN, Math.min(MP_MAX, size));
+      pg.style.setProperty('--mp-size', size + 'px');
+
+      spans.forEach(function (sp) {
+        var natural = sp.getBoundingClientRect().width || 0;
+        var line = sp.parentElement;
+        // A full printed line is justified edge to edge, like the mushaf; a
+        // short one (a page's last line, a quarter mark) stays centred —
+        // stretching three words across the page looks broken.
+        line.style.justifyContent = natural >= avail * 0.85 ? 'space-between' : 'center';
+      });
     });
   }
+
+  var fitTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(function () { fitMushaf(); }, 150);
+  });
 
   function afterLoad() {
     syncReaderChrome();
