@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 72 + 50 + 48 + 44 = 505 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 78 + 50 + 48 + 44 = 511 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **72** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **78** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **48** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -807,6 +807,12 @@ ALL CHECKS PASSED
   ✓ and every chunk reaches the page
   ✓ a session that is async-iterable is read
   ✓ and its chunk reaches the page
+  ✓ a reference that hands back an object with units
+  ✓ and says where it got them
+  ✓ an ayah the reference does not have is null, not an empty list
+  ✓ the probe can name the model's own keys
+  ✓ an unrecognised reference shape says so
+  ✓ and carries no units rather than a guess
   ✓ a live chunk parses
   ✓ its phones survive in order
   ✓ a token with no time keeps null, never a number
@@ -816,7 +822,7 @@ ALL CHECKS PASSED
   ✓ no take silently falls back to the microphone
 
 ============================================================
-Phase 5 AI adapter tests: 72/72 passed
+Phase 5 AI adapter tests: 78/78 passed
 ALL CHECKS PASSED
 ```
 
@@ -1046,10 +1052,11 @@ the documentation could not have corrected:
 | `session.chunks` is async-iterable | truthy, no iterator | four shapes accepted; otherwise `sdk_shape_unknown` naming the session's keys |
 | token carries `firstMs/peakMs/lastMs/confidence` | **all undefined** | kept `null`; never invented, and the timing card says so |
 | a chunk carries `heads` | `heads: {}` | no head, no evidence; the card shows an empty list |
+| `model.reference` must be fetched | it is there, as an object | `expectedUnits()` reads three possible shapes and refuses by name otherwise |
 
 The last two are why the timing card exists: the model gave 18 chunks of phones and
 no times at all, so the honest result is "not measured", and the page now says
 exactly that instead of showing a dash.
 
-**Suites after this work:** ai 72 (was 41 at the Phase 5 report), timing 48 (was 38).
+**Suites after this work:** ai 78 (was 41 at the Phase 5 report), timing 48 (was 38).
 The live take's own token sequence is a fixture in both.

@@ -403,6 +403,37 @@ function load() {
     eq('a session that is async-iterable is read', sumIter.chunks, 1);
     eq('and its chunk reaches the page', got, 1);
 
+    // 5f2. the expected units, from whatever shape the reference has
+    const refAdapter = MOD.createQuranLabAdapter({ QuranLab: makeSdk().QuranLab, key: 'k' });
+    await refAdapter.load();
+    eq('a reference that hands back an object with units',
+      refAdapter.expectedUnits(1, 1).units, [4, 5, 6]);
+    eq('and says where it got them', refAdapter.expectedUnits(1, 1).source, 'object.units');
+    eq('an ayah the reference does not have is null, not an empty list',
+      refAdapter.expectedUnits(2, 282), null);
+    ok('the probe can name the model\'s own keys',
+      refAdapter.shape().ownKeys.indexOf('reference') > -1);
+
+    // an ayah the reference has, but in a shape this code does not know
+    const oddAdapter = MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create: () => Promise.resolve({
+            model: () => Promise.resolve({
+              tokens: [], sampleClips: [],
+              reference: { 1: { 1: { somethingElse: 1 } } },
+              listen: () => Promise.resolve({ chunks: {} })
+            })
+          })
+        }
+      },
+      key: 'k'
+    });
+    await oddAdapter.load();
+    const odd = oddAdapter.expectedUnits(1, 1);
+    eq('an unrecognised reference shape says so', odd.source, 'unrecognised');
+    eq('and carries no units rather than a guess', odd.units, null);
+
     // 5e. the live chunk's own token shape: { id, name }, no times anywhere
     const liveChunk = {
       decoded: {

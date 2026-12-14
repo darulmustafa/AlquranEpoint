@@ -263,6 +263,32 @@
     }
 
     /**
+     * The expected units of an ayah, as the model's reference gives them.
+     * The shape of the reference is not documented, so this reads the three
+     * shapes it can plausibly have and refuses by name otherwise — it never
+     * builds a second, guessed reference of its own.
+     *
+     * @returns {{ units: number[], words?: number[], source: string } | null}
+     */
+    function expectedUnits(surah, ayah) {
+      var ref = model && model.reference;
+      if (!ref) return null;
+      var got = null;
+      if (typeof ref.ayah === 'function') got = ref.ayah(surah, ayah);
+      else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
+      else if (ref[surah] !== undefined) got = ref[surah][ayah];
+      if (got === null || typeof got === 'undefined') return null;
+      // A reference may hand back units directly, or an object carrying them.
+      if (Array.isArray(got)) return { units: got, source: 'array' };
+      if (got && Array.isArray(got.units)) {
+        return { units: got.units,
+          words: Array.isArray(got.words) ? got.words : null,
+          source: 'object.units' };
+      }
+      return { units: null, source: 'unrecognised', shape: Object.keys(got).slice(0, 10) };
+    }
+
+    /**
      * The expected units of an ayah, from the model's own reference.
      * Returns null when the reference has not been fetched — never a guess.
      */
@@ -548,6 +574,25 @@
       diagnose: diagnose,
       listen: listen,
       reference: reference,
+      // For the page's probe only: the model object's own keys and its
+      // prototype's methods, and the raw reference object. Neither is used by
+      // the engine, and neither is a claim about what the reference means.
+      shape: function () {
+        if (!model) return null;
+        var proto = Object.getPrototypeOf(model);
+        return {
+          ownKeys: Object.keys(model).sort(),
+          protoMethods: proto
+            ? Object.getOwnPropertyNames(proto)
+              .filter(function (k) { return k !== 'constructor'; }).sort()
+            : [],
+          referenceType: typeof model.reference,
+          referenceOwnKeys: model.reference && typeof model.reference === 'object'
+            ? Object.keys(model.reference).slice(0, 20) : null
+        };
+      },
+      rawReference: function () { return model ? model.reference : null; },
+      expectedUnits: expectedUnits,
       status: function () {
         return {
           sdkPresent: !!QuranLab,

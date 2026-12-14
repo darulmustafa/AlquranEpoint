@@ -254,6 +254,7 @@
   <input id="aiKey" type="text" placeholder="qlk_v1_…" style="width:100%"
     autocomplete="off" spellcheck="false"/>
   <div class="row">
+    <button id="btnAiProbe" class="ghost" disabled>রেফারেন্স পরীক্ষা</button>
     <button id="btnAiLoad" class="primary">মডেল লোড করুন</button>
     <button id="btnAiSample" disabled>নমুনা ক্লিপে চালান</button>
     <button id="btnAiDiagnose" class="ghost" disabled>diagnose()</button>
@@ -267,6 +268,7 @@
     <dt>মডেলের কী</dt><dd id="aiKeys" style="font-size:.8em">—</dd>
   </dl>
   <p class="sub" id="aiMsg" style="margin:8px 0 0"></p>
+  <p class="sub" id="aiProbeMsg" style="margin:8px 0 0"></p>
   <pre id="aiOut" style="display:none"></pre>
   <div class="absent">
     <span>🧪</span>
@@ -965,6 +967,7 @@
           $('btnAiSample').disabled = info.sampleClips ? false : true;
           log('info', 'নমুনা ক্লিপ: ' + info.sampleClips + 'টি');
           $('btnAiDiagnose').disabled = false;
+          $('btnAiProbe').disabled = false;
           say('মডেল তৈরি। এখনো কোনো ফলাফল নেই — নমুনা ক্লিপে চালিয়ে দেখুন।', 'ok-text');
           // hand it to the engine so status() reports the truth
           try { engine.getModule('ai-adapter'); } catch (e) {}
@@ -987,6 +990,50 @@
           say('লোড হয়নি: ' + (err.code || '') + ' ' + (err.message || err), 'bad-text');
           log('error', 'AI মডেল লোড ব্যর্থ: ' + (err.code || err.message));
         });
+    });
+
+    /* What is `model.reference`, really? The docs say to fetch it once and never
+       name the call, so this asks the model object itself: its own keys, the
+       prototype's methods, and what one ayah lookup returns. Nothing is
+       guessed, and nothing is downloaded by this probe. */
+    $('btnAiProbe').addEventListener('click', function () {
+      if (!adapter) return;
+      function describe(v, depth) {
+        if (v === null) return { type: 'null' };
+        var t = typeof v;
+        if (t !== 'object') {
+          if (t === 'string' || t === 'number' || t === 'boolean') return { type: t, value: v };
+          return { type: t };
+        }
+        if (Array.isArray(v)) {
+          return { type: 'array', length: v.length,
+            first: v.length ? describe(v[0], (depth || 0) + 1) : null };
+        }
+        var out = { type: 'object', keys: Object.keys(v).slice(0, 12) };
+        if ((depth || 0) < 2) {
+          out.values = {};
+          Object.keys(v).slice(0, 6).forEach(function (k) {
+            out.values[k] = describe(v[k], (depth || 0) + 1);
+          });
+        }
+        return out;
+      }
+      var st = adapter.status();
+      var report = {
+        status: st,
+        // the model object's own properties and its prototype's functions
+        model: adapter.shape ? adapter.shape() : null,
+        rawReference: describe(adapter.rawReference ? adapter.rawReference() : null),
+        // three real ayahs, plus one that does not exist, so a null is
+        // distinguishable from a shape this code does not recognise
+        ayah1_1: describe(adapter.reference(1, 1)),
+        units1_1: describe(adapter.expectedUnits(1, 1)),
+        units2_255: describe(adapter.expectedUnits(2, 255)),
+        unitsNonExistent: describe(adapter.expectedUnits(115, 1))
+      };
+      out.style.display = 'block';
+      out.textContent = JSON.stringify(report, null, 2);
+      $('aiProbeMsg').textContent = 'রেফারেন্সের আসল গঠন নিচে — এই JSON কপি করুন।';
     });
 
     $('btnAiDiagnose').addEventListener('click', function () {
