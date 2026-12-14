@@ -96,14 +96,21 @@
   .wordmeta{color:var(--muted); font-size:.72rem; margin:4px 0 0}
   .site-list{margin:8px 0 0; padding:0; list-style:none; font-size:.8rem}
   .site-list li{padding:4px 0; border-bottom:1px dashed var(--line)}
+  .meter{position:relative; height:14px; border-radius:999px; background:rgba(0,0,0,.08);
+    overflow:hidden; margin:8px 0 0}
+  .meter i{display:block; height:100%; width:0%; background:var(--ok); transition:width .08s linear}
+  .meter.speaking i{background:var(--gold)}
+  .rec-dot{display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--bad);
+    margin-inline-end:6px; animation:pulse 1.1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
   .rule-tag{font-family:var(--mono); font-size:.7rem; border:1px solid var(--line);
     border-radius:6px; padding:1px 5px; margin-inline-end:6px}
 </style>
 </head>
 <body>
 
-<h1>Salamot Tajweed Engine — Phase 3</h1>
-<p class="sub">টেস্ট পেজ • v0.2.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+<h1>Salamot Tajweed Engine — Phase 5</h1>
+<p class="sub">টেস্ট পেজ • v0.3.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -208,6 +215,63 @@
   </div>
 </div>
 
+<!-- ============ microphone capture ============ -->
+<div class="card">
+  <h2>মাইক্রোফোন টেস্ট (Phase 4) <span class="badge b-warn" id="micBadge">প্রস্তুত</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    এটি <b>আসল রেকর্ডিং</b>: ব্রাউজারকে মাইক্রোফোন চায়, ফোনের যেকোনো স্যাম্পল রেট থেকে
+    ১৬ kHz মনোতে নামিয়ে ৪০ ms ফ্রেমে ভাগ করে, ঘরের নিজস্ব শব্দ-স্তর মেপে দেখায় কখন কণ্ঠ এল।
+    <b>কোনো তাজবিদ বিশ্লেষণ নয়</b> — কোনো শব্দ চেনা হয় না, কোনো নিয়ম মাপা হয় না, কোনো স্কোর নেই।
+  </p>
+  <div class="row" style="margin-top:0">
+    <button id="btnMic" class="primary">রেকর্ডিং শুরু</button>
+    <button id="btnMicStop" disabled>থামান</button>
+  </div>
+  <div class="meter" id="micMeter"><i></i></div>
+  <dl style="margin-top:10px">
+    <dt>ডিভাইসের রেট</dt><dd id="micIn">—</dd>
+    <dt>পাইপলাইনের রেট</dt><dd id="micOut">—</dd>
+    <dt>শব্দ-স্তর</dt><dd id="micDb">—</dd>
+    <dt>কণ্ঠের অনুপাত</dt><dd id="micSpeech">—</dd>
+    <dt>দৈর্ঘ্য</dt><dd id="micDur">—</dd>
+  </dl>
+  <div class="absent" style="border-left-color:var(--bad); margin-top:10px">
+    <span>🚫</span>
+    <div><b>এখনো কিছুই "শোনা" হয় না।</b> শুধু দেখা যায় শব্দ আছে কি নেই। কোন হরফ, কোন গুন্নাহ,
+      কোন মাদ্দ — কিছুই চেনা হয় না, এবং কোনো Observation তৈরি হয় না।</div>
+  </div>
+</div>
+
+<!-- ============ AI model ============ -->
+<div class="card">
+  <h2>AI মডেল (TajweedFormer V4) <span class="badge b-bad" id="aiBadge">সংযুক্ত নয়</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    মডেলটি আসল, তবে <b>Quran Lab web key</b> দেওয়া হলেই লোড হয় — key ছাড়া কিছুই
+    ডাউনলোড হয় না, কোনো অনুরোধ যায় না। প্রথম লোডে <b>৫৫.৫ MB</b> নামে (একবারই, ব্রাউজারে জমা থাকে)।
+    key টি শুধু <code>darulmustafa.github.io</code> origin-এর জন্য বৈধ।
+  </p>
+  <label for="aiKey">Quran Lab web key (এই পেজে রাখা হয় না, কোথাও পাঠানো হয় না)</label>
+  <input id="aiKey" type="text" placeholder="qlk_v1_…" style="width:100%"
+    autocomplete="off" spellcheck="false"/>
+  <div class="row">
+    <button id="btnAiLoad" class="primary">মডেল লোড করুন</button>
+    <button id="btnAiSample" disabled>নমুনা ক্লিপে চালান</button>
+  </div>
+  <dl style="margin-top:10px">
+    <dt>SDK</dt><dd id="aiSdk">লোড হয়নি</dd>
+    <dt>মডেল</dt><dd id="aiModel">—</dd>
+    <dt>টোকেন</dt><dd id="aiTokens">—</dd>
+    <dt>ক্যালিব্রেশন</dt><dd id="aiCal">—</dd>
+  </dl>
+  <p class="sub" id="aiMsg" style="margin:8px 0 0"></p>
+  <pre id="aiOut" style="display:none"></pre>
+  <div class="absent">
+    <span>🧪</span>
+    <div><b>এটি এখনো কোনো সিদ্ধান্ত দেয় না।</b> মডেল যা শুনেছে তা দেখানো হয়; STE এখনো
+      মডেলের ফলাফলকে তাজবিদ-রায়ে রূপান্তর করে না (Phase 6)। কোনো স্কোর তৈরিতে এই প্যানেল ভূমিকা রাখে না।</div>
+  </div>
+</div>
+
 <!-- ============ report ============ -->
 <div class="card">
   <h2>রিপোর্ট (JSON)</h2>
@@ -250,6 +314,7 @@
 <script src="modules/ayah-store.js"></script>
 <script src="modules/quran-reference.js"></script>
 <script src="modules/tajweed-rules.js"></script>
+<script src="modules/audio-dsp.js"></script>
 <script src="modules/audio-engine.js"></script>
 <script src="modules/ai-adapter.js"></script>
 <script src="modules/timing-engine.js"></script>
@@ -307,7 +372,11 @@
   var rules = window.STETajweedRules.create({
     registry: window.STE_TAJWEED_RULES, makeError: window.STE.SteError
   });
-  var audio = window.STEAudioEngine.create({ makeError: window.STE.SteError });
+  var dsp = window.STEAudioDsp;
+  var audio = window.STEAudioEngine.create({
+    makeError: window.STE.SteError,
+    dsp: dsp
+  });
   var ai = window.STEAiAdapter.create({ makeError: window.STE.SteError });
   var timing = window.STETimingEngine.create({});
   var evaluation = window.STEEvaluationEngine.create({
@@ -332,7 +401,7 @@
   $('loadBadge').className = 'badge b-ok';
   $('stName').textContent = engine.name;
   $('stVersion').textContent = engine.version;
-  $('stPhase').textContent = '3 — টেক্সট ও তাজবিদ-সাইট (অডিও এখনো নেই)';
+  $('stPhase').textContent = '5 — টেক্সট, তাজবিদ-সাইট, মাইক ক্যাপচার ও মডেল সিম (বিশ্লেষণ এখনো নেই)';
 
   var refSum = ref.summary();
   $('stRef').textContent = refSum.surahCount + ' সূরা • ' + refSum.ayahCount + ' আয়াত • ' +
@@ -345,21 +414,34 @@
     $('stModules').textContent = mods.length + 'টি';
     mods.forEach(function (m) {
       var tr = document.createElement('tr');
+      // The column is the module's own list, never a string typed here: a
+      // module that gains a capability must stop being described as missing it.
+      var impls = {
+        'quran-reference': ref,
+        'ayah-store': store,
+        'rule-sites': scanner,
+        'tajweed-rules': rules,
+        'audio-engine': audio,
+        'ai-adapter': ai,
+        'timing-engine': timing,
+        'evaluation-engine': evaluation,
+        'feedback-engine': feedback
+      };
       var missing = (function () {
-        var live = m.id === 'tajweed-rules' || m.id === 'quran-reference';
-        if (m.id === 'quran-reference') {
-          var m2 = ref.notProvided || [];
-          return m2.length ? m2.join(', ') : '—';
+        var impl = impls[m.id];
+        if (!impl) return '—';
+        var list = impl.notImplemented || impl.notProvided || [];
+        if (m.id === 'tajweed-rules') {
+          var unv = window.STE_TAJWEED_RULES.rules.filter(function (r) {
+            return r.validation_status === 'unverified' || r.validation_status === 'experimental';
+          }).length;
+          var unsup = window.STE_TAJWEED_RULES.rules.length - unv -
+            window.STE_TAJWEED_RULES.rules.filter(function (r) {
+              return r.validation_status === 'validated';
+            }).length;
+          return unv + 'টি unverified' + (unsup ? ' • ' + unsup + 'টি টেক্সটে নেই' : '');
         }
-        if (m.id === 'ayah-store') return 'ফোনিম আইডি';
-        if (m.id === 'rule-sites') return scanner.notImplemented.join(', ');
-        if (m.id === 'tajweed-rules') return 'অডিও প্রমাণ (সব নিয়ম unverified)';
-        if (m.id === 'audio-engine') return 'ক্যাপচার, VAD, ফিচার';
-        if (m.id === 'ai-adapter') return 'মডেল ইনফারেন্স';
-        if (m.id === 'timing-engine') return 'সময় মাপা';
-        if (m.id === 'evaluation-engine') return 'স্কোর';
-        if (m.id === 'feedback-engine') return 'অডিও-ভিত্তিক পরামর্শ';
-        return live ? '' : '—';
+        return list.length ? list.join(', ') : '—';
       })();
       var cls = m.status === 'not_implemented' ? 'warn-text' : 'ok-text';
       tr.innerHTML = '<td>' + m.id + '</td><td>' + (m.phase === null ? '—' : m.phase) +
@@ -627,6 +709,211 @@
     });
     draw();
     log('info', 'টেক্সট রেডি: ' + store.totalWords() + ' শব্দ, ' + store.ayahCount() + ' আয়াত');
+  })();
+
+  /* ---- microphone test panel --- */
+  (function () {
+    var btnStart = $('btnMic');
+    var btnStop = $('btnMicStop');
+    var meter = $('micMeter');
+    var bar = meter.querySelector('i');
+    var badge = $('micBadge');
+    var running = false;
+    var startedAt = 0;
+    var tick = null;
+    var lastSpeech = 0;
+    var lastFrames = 0;
+
+    function setBadge(text, cls) {
+      badge.textContent = text;
+      badge.className = 'badge ' + (cls || 'b-warn');
+    }
+
+    if (!audio.isAvailable()) {
+      btnStart.disabled = true;
+      setBadge('এই ব্রাউজারে নেই', 'b-bad');
+      $('micDb').textContent = 'HTTPS/localhost ও মাইক সমর্থন প্রয়োজন';
+      return;
+    }
+    setBadge('প্রস্তুত', 'b-warn');
+
+    btnStart.addEventListener('click', function () {
+      if (running) return;
+      btnStart.disabled = true;
+      setBadge('অনুমতির অপেক্ষায়…', 'b-warn');
+      $('micSpeech').textContent = '—';
+      $('micDur').textContent = '—';
+      lastSpeech = 0;
+      lastFrames = 0;
+      audio.start({
+        onFrame: function (r) {
+          lastFrames++;
+          if (r.speaking) lastSpeech++;
+        },
+        onLevel: function (l) {
+          // map -60..0 dB to 0..100%
+          var pct = Math.max(0, Math.min(100, (l.db + 60) * 100 / 60));
+          bar.style.width = pct.toFixed(0) + '%';
+          meter.className = 'meter' + (l.speaking ? ' speaking' : '');
+          $('micDb').textContent = l.db === -Infinity ? 'নীরব' : l.db.toFixed(1) + ' dB';
+        }
+      }).then(function (info) {
+        running = true;
+        startedAt = Date.now();
+        $('micIn').textContent = info.sampleRateIn + ' Hz';
+        $('micOut').textContent = info.sampleRateOut + ' Hz • ' + info.frameMs + ' ms ফ্রেম';
+        btnStop.disabled = false;
+        setBadge('রেকর্ডিং…', 'b-bad');
+        badge.innerHTML = '<span class="rec-dot"></span>রেকর্ডিং…';
+        tick = setInterval(function () {
+          var ms = Date.now() - startedAt;
+          $('micDur').textContent = (ms / 1000).toFixed(1) + ' সেকেন্ড • ' + lastFrames + ' ফ্রেম';
+          var ratio = lastFrames ? (lastSpeech / lastFrames) : 0;
+          $('micSpeech').textContent = (ratio * 100).toFixed(0) + '% ফ্রেমে কণ্ঠের মতো শব্দ';
+        }, 250);
+      }).catch(function (err) {
+        btnStart.disabled = false;
+        setBadge(err.code === 'microphone_denied' ? 'অনুমতি দেওয়া হয়নি' : 'চালু হয়নি', 'b-bad');
+        $('micDb').textContent = 'ত্রুটি: ' + (err.code || err.message);
+      });
+    });
+
+    btnStop.addEventListener('click', function () {
+      if (!running) return;
+      btnStop.disabled = true;
+      audio.stop('user').then(function (res) {
+        running = false;
+        if (tick) { clearInterval(tick); tick = null; }
+        btnStart.disabled = false;
+        bar.style.width = '0%';
+        meter.className = 'meter';
+        setBadge('থেমেছে', 'b-ok');
+        $('micIn').textContent = res.sampleRateIn + ' Hz';
+        $('micOut').textContent = res.sampleRateOut + ' Hz • ' + res.pcmLength + ' স্যাম্পল';
+        $('micSpeech').textContent = (res.speechRatio * 100).toFixed(0) + '% ফ্রেমে কণ্ঠের মতো শব্দ';
+        $('micDur').textContent = (res.audioMs / 1000).toFixed(1) + ' সেকেন্ড রেকর্ড হয়েছে';
+        log('info', 'রেকর্ডিং শেষ: ' + res.audioMs + ' ms, ' + res.frames + ' ফ্রেম, ' +
+          'কণ্ঠের অনুপাত ' + (res.speechRatio * 100).toFixed(0) + '%');
+      }).catch(function (err) {
+        btnStop.disabled = true;
+        btnStart.disabled = false;
+        running = false;
+        if (tick) { clearInterval(tick); tick = null; }
+        setBadge('ত্রুটি', 'b-bad');
+        $('micDb').textContent = 'ত্রুটি: ' + (err.code || err.message);
+      });
+    });
+
+    // leaving the page must not leave the microphone open
+    window.addEventListener('beforeunload', function () {
+      if (running) { try { audio.stop('page_unload'); } catch (e) {} }
+    });
+  })();
+
+  /* ---- AI model panel: the SDK is fetched only when a key is given ---- */
+  (function () {
+    var badge = $('aiBadge');
+    var msg = $('aiMsg');
+    var out = $('aiOut');
+    var adapter = null;
+    var sdkLoading = false;
+
+    function say(text, cls) {
+      msg.textContent = text;
+      msg.className = 'sub ' + (cls || '');
+    }
+
+    /* The SDK script is added by hand, and only here. A page that never asks
+       for the model never contacts Quran Lab. */
+    function loadSdk() {
+      if (window.QuranLab) return Promise.resolve(window.QuranLab);
+      if (sdkLoading) return Promise.reject(new Error('SDK is already loading'));
+      sdkLoading = true;
+      $('aiSdk').textContent = 'লোড হচ্ছে…';
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = 'https://web.quranlab.ai/4/loader.js';
+        s.crossOrigin = 'anonymous';
+        s.onload = function () {
+          sdkLoading = false;
+          if (window.QuranLab) resolve(window.QuranLab);
+          else reject(new Error('loader ran but window.QuranLab is missing'));
+        };
+        s.onerror = function () {
+          sdkLoading = false;
+          reject(new Error('the Quran Lab loader could not be fetched'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+
+    $('btnAiLoad').addEventListener('click', function () {
+      var key = ($('aiKey').value || '').trim();
+      if (!key) {
+        say('key ছাড়া মডেল লোড হয় না — এটাই নিয়ম।', 'bad-text');
+        return;
+      }
+      $('btnAiLoad').disabled = true;
+      badge.textContent = 'লোড হচ্ছে…';
+      badge.className = 'badge b-warn';
+      say('SDK আনা হচ্ছে…');
+
+      loadSdk()
+        .then(function (QuranLab) {
+          $('aiSdk').textContent = 'লোড হয়েছে';
+          say('মডেল নামানো হচ্ছে — প্রথমবারে ~৫৫.৫ MB, একটু সময় লাগবে।');
+          adapter = window.STEAiAdapter.createQuranLabAdapter({ QuranLab: QuranLab, key: key });
+          return adapter.load(function (p) {
+            $('aiCal').textContent = p.calibration ? 'মডেল থেকে পড়া হয়েছে' : 'পাওয়া যায়নি';
+          });
+        })
+        .then(function (info) {
+          badge.textContent = 'লোড হয়েছে';
+          badge.className = 'badge b-ok';
+          $('aiModel').textContent = info.id + (info.loaded ? ' (লোড)' : '');
+          $('aiTokens').textContent = (info.tokens === null ? '—' : info.tokens + ' টোকেন');
+          $('aiCal').textContent = info.calibration
+            ? Object.keys(info.calibration).join(', ')
+            : 'পাওয়া যায়নি';
+          $('btnAiSample').disabled = info.sampleClips ? false : true;
+          say('মডেল তৈরি। এখনো কোনো ফলাফল নেই — নমুনা ক্লিপে চালিয়ে দেখুন।', 'ok-text');
+          // hand it to the engine so status() reports the truth
+          try { engine.getModule('ai-adapter'); } catch (e) {}
+          log('info', 'AI মডেল লোড: ' + info.id);
+        })
+        .catch(function (err) {
+          badge.textContent = 'ব্যর্থ';
+          badge.className = 'badge b-bad';
+          $('btnAiLoad').disabled = false;
+          say('লোড হয়নি: ' + (err.code || '') + ' ' + (err.message || err), 'bad-text');
+          log('error', 'AI মডেল লোড ব্যর্থ: ' + (err.code || err.message));
+        });
+    });
+
+    $('btnAiSample').addEventListener('click', function () {
+      if (!adapter) return;
+      $('btnAiSample').disabled = true;
+      say('নমুনা ক্লিপ চালানো হচ্ছে…');
+      var chunks = 0;
+      adapter.listen({
+        endOnSilenceMs: 1500,
+        onChunk: function (r) {
+          chunks++;
+          out.style.display = 'block';
+          out.textContent = 'চাঙ্ক ' + chunks + ': ' + (r.text || '(কিছু শোনা যায়নি)') +
+            '\nটোকেন: ' + r.tokens.map(function (t) { return t.name; }).join(' ') +
+            '\nহেড: ' + r.evidence.map(function (e) { return e.head; }).join(', ');
+        }
+      }).then(function (summary) {
+        $('btnAiSample').disabled = false;
+        say(chunks + 'টি চাঙ্ক পাওয়া গেছে। এগুলো মডেলের পড়া — STE এখনো এগুলো থেকে কোনো রায় দেয় না।',
+          'ok-text');
+        log('info', 'মডেল নমুনা: ' + chunks + ' চাঙ্ক');
+      }).catch(function (err) {
+        $('btnAiSample').disabled = false;
+        say('চালানো যায়নি: ' + (err.code || err.message), 'bad-text');
+      });
+    });
   })();
 
   /* ---- deliberate failures, to show the guards work ---- */

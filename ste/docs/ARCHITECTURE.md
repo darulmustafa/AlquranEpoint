@@ -1,12 +1,14 @@
-# STE — Architecture (Phase 3)
+# STE — Architecture (Phase 5)
 
-Salamot Tajweed Engine, short **STE**, v0.2.0. A hybrid engine that will read a
+Salamot Tajweed Engine, short **STE**, v0.3.0. A hybrid engine that will read a
 learner's recitation and explain it the way a tajweed teacher would. This
 document describes what exists **today**, not what is planned.
 
-> **Status in one line:** the engine now holds the whole Quran as text and can
-> say *where a tajweed rule applies in that text* (92 145 sites). It still has
-> no microphone, no model and no score.
+> **Status in one line:** the engine holds the whole Quran as text, says *where a
+> tajweed rule applies in that text* (92 145 sites), records the microphone at
+> 16 kHz mono with a silence gate, and can load TajweedFormer V4 when a Quran Lab
+> key is supplied — but it still turns none of that into a tajweed judgement, and
+> `score` is still `null`.
 
 ---
 
@@ -33,11 +35,16 @@ Every design decision below follows from that sentence. Concretely:
   [ learner speaks ]
           │
           ▼
-  Audio Engine ........... NOT IMPLEMENTED (Phase 4)  · ste/modules/audio-engine.js
+  Audio DSP .............. RESAMPLE + FRAMES + GATE (4) · ste/modules/audio-dsp.js
+          │                 16 kHz mono, 40 ms, adaptive silence gate
           │
           ▼
-  AI Model Adapter ....... NO MODEL ATTACHED (Phase 5) · ste/modules/ai-adapter.js
-          │                 seam + contract + refusals
+  Audio Engine ........... CAPTURE + OWNERSHIP (4)     · ste/modules/audio-engine.js
+          │                 one microphone owner, pcm retained
+          │
+          ▼
+  AI Model Adapter ....... WIRED, NEEDS A KEY (5)      · ste/modules/ai-adapter.js
+          │                 documented SDK surface; refuses without key
           ▼
   Quran Reference ........ METADATA + TEXT (Phase 2)   · ste/modules/quran-reference.js
           │                 114 surahs · 6236 ayahs · 77448 words
@@ -88,14 +95,17 @@ the core decides what may be kept. A module cannot write into a report directly.
 | `ste/modules/ayah-store.js` | 2 | words by ayah, counts, refusal to hand out live data |
 | `ste/modules/rule-sites.js` | 3 | text-only site detection for 11 rules |
 | `ste/modules/tajweed-rules.js` | 3 | rule lookup, status, refusal to promote |
-| `ste/modules/audio-engine.js` | 4 | stub + microphone single-owner lock |
-| `ste/modules/ai-adapter.js` | 5 | adapter seam, result inspection, clean refusal |
+| `ste/modules/audio-dsp.js` | 4 | resample, frames, rms, adaptive silence gate (pure) |
+| `ste/modules/audio-engine.js` | 4 | real capture, microphone single-owner lock, PCM retention |
+| `ste/modules/ai-adapter.js` | 5 | adapter seam + the real Quran Lab adapter, model not switched on |
 | `ste/modules/timing-engine.js` | 7 | stub + the measurement contract |
 | `ste/modules/evaluation-engine.js` | 8 | grouping and weak verdicts, no score |
 | `ste/modules/feedback-engine.js` | 9 | Bengali feedback that admits what is unverified |
 | `ste/ste-test.html` | 1 | separate test page, separate from the app |
 | `ste/test/core.test.js` | 1 | 140 automated checks, plain Node |
 | `ste/test/reference.test.js` | 2 | 91 checks on the words and the rule sites |
+| `ste/test/audio.test.js` | 4 | 56 checks on the capture pipeline (browser faked) |
+| `ste/test/ai.test.js` | 5 | 41 checks on the model adapter (SDK faked) |
 
 The engine is dependency-free and works on `file://` (no fetch, no CORS, no
 build step) because `ste-test.html` loads it with plain `<script>` tags.
@@ -179,8 +189,8 @@ Verdicts in a report — `note` · `unverified` · `likely` · `confirmed`.
 
 | Missing | Why | Phase |
 |---|---|---|
-| audio capture, VAD, features | needs the model's input contract first | 4 |
-| the model itself | needs a web key for `darulmustafa.github.io` + 55.5 MB first download | 5 |
+| the model switched on | needs a web key for `darulmustafa.github.io` and a 55.5 MB first download — the owner's decision, entered on the page | 5 |
+| turning model output into evidence | Phase 6: CTC forward comparison against `model.reference` | 6 |
 | phoneme-level analysis | the words are not enough; a phonemised reference is not in this repo yet | 6 |
 | timing measurement | needs vowel segmentation | 7 |
 | scoring | needs expert review; a number without it is fiction | 8 |
@@ -190,6 +200,31 @@ Verdicts in a report — `note` · `unverified` · `likely` · `confirmed`.
 mistake a green test page for a working recogniser.
 
 ---
+
+## 6a. Audio: what is captured, and what is still not heard
+
+`audio-engine.js` records. It does not listen.
+
+```
+getUserMedia → AudioContext (device rate, reported not assumed)
+        │
+        ▼
+audio-dsp.resample  ── 41-tap sinc low-pass, then linear read
+        │               a 48 kHz phone stream becomes 16 kHz mono float32
+        ▼
+audio-dsp.frames    ── 40 ms = 640 samples
+        │
+        ▼
+audio-dsp.createVad ── adaptive floor, hangover; a GATE, not a detector
+        │
+        ▼
+engine.startCapture / stopCapture  ── one take, attached to the open session,
+                                       PCM retained for Phase 7
+```
+
+The gate's limit is written into its own header: a steady loud tone is
+indistinguishable from a held vowel at this level of analysis, and a test asserts
+that known limitation so it cannot be quietly "fixed" into a false claim.
 
 ## 7. The app boundary
 

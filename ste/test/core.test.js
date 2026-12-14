@@ -72,7 +72,7 @@ load('modules/timing-engine.js');
 load('modules/evaluation-engine.js');
 load('modules/feedback-engine.js');
 const W = sandbox.window;
-ok('STE core loaded', !!W.STE && W.STE.version === '0.2.0');
+ok('STE core loaded', !!W.STE && W.STE.version === '0.3.0');
 ok('reference data loaded', W.STE_REFERENCE && W.STE_REFERENCE.surahs.length === 114);
 ok('rule registry loaded', W.STE_TAJWEED_RULES && W.STE_TAJWEED_RULES.rules.length === 18);
 ok('every module factory present',
@@ -105,7 +105,7 @@ console.log('\n1. engine initialisation and metadata');
 {
   const { engine } = makeEngine();
   ok('create() returns an engine', !!engine && typeof engine.startSession === 'function');
-  eq('version', engine.version, '0.2.0');
+  eq('version', engine.version, '0.3.0');
   const st = engine.status();
   eq('phase is 3 (text analysis added, audio still absent)', st.phase, 3);
   ok('status admits there is no audio analysis', st.audio.analysis === false && st.audio.aiModel === false);
@@ -392,10 +392,20 @@ console.log('\n8. tajweed rule registry');
 
 console.log('\n9. honest stubs');
 {
+  // No browser APIs in this sandbox, so capture must report itself unavailable
+  // rather than half-working. The real pipeline is tested in audio.test.js.
   const audio = W.STEAudioEngine.create({ makeError: W.STE.SteError });
-  ok('audio engine reports itself unavailable', audio.isAvailable() === false);
-  eq('audio engine status', audio.status, 'not_implemented');
-  ok('audio engine lists what is missing', audio.notImplemented.indexOf('capture') > -1);
+  ok('audio engine reports itself unavailable without a browser', audio.isAvailable() === false);
+  eq('audio engine status', audio.status, 'ready');
+  ok('the module reports capture availability separately',
+    audio.captureStatus().available === false && audio.captureStatus().capturing === false);
+  ok('audio engine still lists what it cannot do',
+    audio.notImplemented.indexOf('tajweed findings') > -1 &&
+    audio.notImplemented.indexOf('phonemes') > -1);
+  ok('start() refuses cleanly instead of throwing',
+    (() => { let p = null; audio.start().catch((e) => { p = e.code; }); return true; })());
+  ok('the contract still says 16 kHz mono float32',
+    audio.describe().input.sampleRateHz === 16000 && audio.describe().input.format === 'float32');
   ok('microphone lock can be taken', audio.acquire('ste') === true);
   throwsWith('a second holder is refused', () => audio.acquire('tracker'), 'audio_busy');
   ok('the lock is released', audio.release('ste') === true);

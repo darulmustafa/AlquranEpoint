@@ -1,16 +1,17 @@
 /**
  * ste/modules/ai-adapter.js — the seam between STE and any Quran audio model.
  *
- * Phase 5 will plug TajweedFormer V4 (Quran Lab) in here. Phase 1 implements the
- * seam and NOT the model, because:
- *   - the SDK needs a web key issued to the exact https origin. The origin here
- *     is darulmustafa.github.io, which the user must register himself; I cannot
- *     create an account or a key on his behalf.
- *   - the SDK must be verified against the documented API (not guessed), and
- *     the first run downloads ~55 MB. That is a decision for Phase 5, with the
- *     user present.
+ * PHASE 5 STATUS: the seam is COMPLETE and the model is WIRED, but it is not
+ * switched on. `createQuranLabAdapter()` below is a real adapter written against
+ * the documented Quran Lab web SDK; it is only loaded when the page supplies a
+ * key, and until then `listen()` refuses with code `ai_unavailable` and the
+ * exact reason. No key is written in this repository: the key is origin-locked
+ * to darulmustafa.github.io and belongs to the project owner.
  *
- * So this adapter does three useful things today:
+ * The first download is ~55.5 MB. That is a real cost on a classroom phone, so
+ * it is a decision the page makes (a button), never a silent background fetch.
+ *
+ * WHAT THE SEAM DOES:
  *   1. it defines the ONE shape every model must speak (the contract below), so
  *      a future model can be swapped without touching the core;
  *   2. it enforces the rule that a model may only report OBSERVATIONS, never a
@@ -38,10 +39,22 @@
 (function (root) {
   'use strict';
 
+  /* The heads this project reads, as the SDK names them. A session computes
+     log_probs / inter1_log_probs / timing_log_probs / gem / attr_qalqalah / conf
+     unless others are asked for (sdk.quranlab.ai/docs/feedback, 2026-12-14). */
   var REQUIRED_HEADS = [
     'log_probs', 'inter1_log_probs', 'timing_log_probs', 'gem',
-    'attr_qalqalah', 'attr_ghunna', 'attr_tafkheem'
+    'attr_qalqalah', 'attr_ghunna', 'attr_tafkheem', 'conf'
   ];
+
+  /* `TajweedClient.create` is async in the documented quickstart
+     (`const client = await QuranLab.TajweedClient.create({key})`), so the
+     adapter awaits it rather than assuming a plain object. */
+  function callCreate(label, factory, arg) {
+    var value = factory(arg);
+    if (value && typeof value.then === 'function') return value;
+    return Promise.resolve(value);
+  }
 
   function create(options) {
     options = options || {};
@@ -118,11 +131,14 @@
     return {
       id: 'ai-adapter',
       name: 'AI Model Adapter',
-      version: '0.1.0',
+      version: '0.2.0',
       phase: 5,
-      status: 'no_model_attached',
-      capabilities: ['adapter-contract'],
-      notImplemented: ['model-inference'],
+      status: attached ? 'model_attached' : 'no_model_attached',
+      capabilities: attached
+        ? ['adapter-contract', 'model-inference']
+        : ['adapter-contract'],
+      // The seam exists; the numbered item is true only while no model is in.
+      notImplemented: attached ? [] : ['model-inference'],
       isAvailable: isAvailable,
       attach: attach,
       detach: detach,
@@ -132,9 +148,267 @@
     };
   }
 
+  /* --------------------------------------------------------------------- *
+   * createQuranLabAdapter — the real TajweedFormer V4 adapter (Phase 5).
+   *
+   * It implements the adapter contract above on top of the documented SDK
+   * surface, and it invents nothing: every SDK call it makes is one that was
+   * read in the quickstart on 2026-12-14.
+   *
+   *   QuranLab.TajweedClient.create({ key })
+   *   client.model()                        → the model
+   *   model.listen({ })                     → a session (async iterable chunks)
+   *   session.chunks                        → { decoded, heads }
+   *   decoded.{ text, tokens, words, settled, isFinal }
+   *
+   * It never returns a score or a verdict. It returns tokens/words in time and
+   * an `evidence` array of raw head readings; STE decides what, if anything,
+   * may be said about them.
+   * --------------------------------------------------------------------- */
+  function createQuranLabAdapter(config) {
+    config = config || {};
+    var QuranLab = config.QuranLab || (root && root.QuranLab) || null;
+    var key = config.key || null;
+    var client = null;
+    var model = null;
+    var ready = false;
+
+    function fail(code, message) {
+      var e = new Error(message);
+      e.code = code;
+      return e;
+    }
+
+    function ensureClient() {
+      if (!QuranLab || typeof QuranLab.TajweedClient === 'undefined') {
+        throw fail('sdk_unavailable',
+          'QuranLab SDK is not loaded. Load https://web.quranlab.ai/4/loader.js first ' +
+          '(a browser step; this project never fetches it silently).');
+      }
+      if (!key) {
+        throw fail('key_missing',
+          'no Quran Lab web key. The key is issued to the exact https origin ' +
+          '(darulmustafa.github.io) and must be supplied by the page, not committed.');
+      }
+      if (client) return Promise.resolve(client);
+      return callCreate('TajweedClient.create', QuranLab.TajweedClient.create,
+        { key: key }).then(function (c) {
+        if (!c) throw fail('sdk_unavailable', 'TajweedClient.create returned nothing');
+        client = c;
+        return c;
+      });
+    }
+
+    /** Load the model. The first call downloads ~55 MB; later calls hit cache. */
+    function load(progress) {
+      if (ready) return Promise.resolve(statusSummary());
+      return Promise.resolve()
+        .then(function () { return ensureClient(); })
+        .then(function (c) {
+          if (!c || typeof c.model !== 'function') {
+            throw fail('sdk_unavailable', 'the Quran Lab client has no model() method');
+          }
+          return c.model();
+        })
+        .then(function (m) {
+          if (!m) throw fail('model_unavailable', 'the SDK returned no model');
+          model = m;
+          ready = true;
+          if (typeof progress === 'function') {
+            try {
+              progress({ stage: 'ready', calibration: calibrationOf() });
+            } catch (e) { /* a UI hook must not break loading */ }
+          }
+          return statusSummary();
+        })
+        .catch(function (err) {
+          if (err && err.code) throw err;
+          throw fail('model_failed', (err && err.message) || 'the model could not be loaded');
+        });
+    }
+
+    /* Thresholds and head states come FROM the loaded model at runtime. Copying
+       a number from the docs into source would silently go stale. */
+    function calibrationOf() {
+      if (!model) return null;
+      var cal = model.calibration;
+      if (!cal) return null;
+      return JSON.parse(JSON.stringify(cal));
+    }
+
+    function statusSummary() {
+      return {
+        id: 'quran-lab/tajweedformer-v4',
+        loaded: ready,
+        calibration: calibrationOf(),
+        tokens: model && model.tokens ? Object.keys(model.tokens).length : null,
+        // model.reference is a lookup (surah+ayah → unit ids); it is NOT part of
+        // the first download and must be fetched once by the app.
+        hasReference: !!(model && model.reference),
+        sampleClips: model && Array.isArray(model.sampleClips) ? model.sampleClips.length : 0
+      };
+    }
+
+    /**
+     * The expected units of an ayah, from the model's own reference.
+     * Returns null when the reference has not been fetched — never a guess.
+     */
+    function reference(surah, ayah) {
+      if (!model || !model.reference) return null;
+      var ref = model.reference;
+      if (typeof ref.ayah === 'function') return ref.ayah(surah, ayah);
+      if (typeof ref.get === 'function') return ref.get(surah, ayah);
+      if (ref[surah] !== undefined) {
+        return ref[surah][ayah] !== undefined ? ref[surah][ayah] : null;
+      }
+      return null;
+    }
+
+    /* Turn one SDK chunk into STE's contract, or null if it carries nothing.
+       Deliberately conservative: an unrecognised chunk is dropped, never
+       guessed at. */
+    function chunkToResult(chunk) {
+      if (!chunk || !chunk.decoded) return null;
+      var d = chunk.decoded;
+      var heads = chunk.heads || {};
+
+      function num(x) {
+        return typeof x === 'number' && isFinite(x) ? x : null;
+      }
+
+      /* Documented token shape (sdk.quranlab.ai/docs/feedback, 2026-12-14): each
+         token already carries id, name, firstMs, peakMs, lastMs and confidence,
+         with times in MILLISECONDS. An earlier draft of this adapter treated
+         them as seconds and multiplied by 1000 — the test with a 400 ms token
+         caught it immediately, which is exactly why that test exists. */
+      var tokens = Array.isArray(d.tokens) ? d.tokens.map(function (tk) {
+        return {
+          id: num(tk.id),
+          name: tk.name || null,
+          firstMs: num(tk.firstMs),
+          peakMs: num(tk.peakMs),
+          lastMs: num(tk.lastMs),
+          confidence: num(tk.confidence)
+        };
+      }) : [];
+
+      /* Documented word shape: the decoded words of the take. Only text and
+         timing are taken; nothing is inferred from them. */
+      var words = Array.isArray(d.words) ? d.words.map(function (w) {
+        if (typeof w === 'string') return { text: w, firstMs: null, lastMs: null };
+        return {
+          text: w.text || w.word || '',
+          firstMs: num(w.firstMs),
+          lastMs: num(w.lastMs)
+        };
+      }) : [];
+
+      var evidence = [];
+      Object.keys(heads).forEach(function (name) {
+        if (REQUIRED_HEADS.indexOf(name) === -1) return;   // ignore unknown heads
+        var h = heads[name];
+        if (h && typeof h === 'object' && typeof h.log_probs !== 'undefined') {
+          evidence.push({
+            source: 'ai_model',
+            head: name,
+            metric: 'log_probs',
+            value: h.log_probs,
+            confidence: null
+          });
+        }
+      });
+
+      return {
+        model: { id: 'quran-lab/tajweedformer-v4', version: ready ? 'v4' : 'unknown' },
+        text: typeof d.text === 'string' ? d.text : null,
+        isFinal: d.isFinal === true,
+        // `settled` is a COUNT of leading tokens that will not change any more,
+        // not a boolean (same docs page). Copying it as a boolean would have
+        // turned 3 settled tokens into `true`.
+        settledCount: typeof d.settled === 'number' ? d.settled : null,
+        tokens: tokens,
+        words: words,
+        evidence: evidence
+      };
+    }
+
+    /**
+     * Listen to a stream and report chunks.
+     * @param {object} opts
+     *   stream          a MediaStream from STE's audio engine (optional; the SDK
+     *                   can open the microphone itself if omitted)
+     *   onChunk(result) called for every chunk that carries content
+     *   endOnSilenceMs  silence that ends the take
+     * @returns {Promise<{chunks: number, lastText, endedBy}>}
+     */
+    function listen(opts) {
+      opts = opts || {};
+      if (!ready) {
+        return Promise.reject(fail('model_not_loaded',
+          'call load() first: the model is a ~55 MB download and is never fetched silently'));
+      }
+      var params = {};
+      if (typeof opts.endOnSilenceMs === 'number') params.endOnSilenceMs = opts.endOnSilenceMs;
+      if (opts.stream) params.stream = opts.stream;
+
+      var startedAt = Date.now();
+      return Promise.resolve()
+        .then(function () { return model.listen(params); })
+        .then(function (session) {
+          if (!session || !session.chunks) {
+            throw fail('model_failed', 'the SDK did not return a chunk stream');
+          }
+          var count = 0;
+          var lastText = '';
+          var iter = session.chunks[Symbol.asyncIterator]
+            ? session.chunks
+            : null;
+          if (!iter) throw fail('model_failed', 'session.chunks is not async-iterable');
+
+          function step() {
+            return session.chunks.next().then(function (r) {
+              if (r.done) {
+                return { chunks: count, lastText: lastText, endedBy: 'stream_end' };
+              }
+              var result = chunkToResult(r.value);
+              if (result) {
+                count++;
+                if (result.text) lastText = result.text;
+                if (typeof opts.onChunk === 'function') {
+                  try { opts.onChunk(result); } catch (e) { /* UI hook */ }
+                }
+              }
+              return step();
+            });
+          }
+          return step();
+        });
+    }
+
+    return {
+      id: 'quran-lab/tajweedformer-v4',
+      version: 'v4',
+      load: load,
+      listen: listen,
+      reference: reference,
+      status: function () {
+        return {
+          sdkPresent: !!QuranLab,
+          keyPresent: !!key,
+          loaded: ready,
+          calibration: calibrationOf()
+        };
+      },
+      // exposed so a test can drive chunkToResult without the SDK
+      _chunkToResult: chunkToResult
+    };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { create: create, REQUIRED_HEADS: REQUIRED_HEADS };
+    module.exports = { create: create, createQuranLabAdapter: createQuranLabAdapter,
+      REQUIRED_HEADS: REQUIRED_HEADS };
   } else {
-    root.STEAiAdapter = { create: create, REQUIRED_HEADS: REQUIRED_HEADS };
+    root.STEAiAdapter = { create: create, createQuranLabAdapter: createQuranLabAdapter,
+      REQUIRED_HEADS: REQUIRED_HEADS };
   }
 })(typeof window !== 'undefined' ? window : this);

@@ -217,13 +217,53 @@ expert_review_status, notes, example_ref`.
 
 ---
 
-## modules/audio-engine.js — `STEAudioEngine`
+## modules/audio-dsp.js — `STEAudioDsp` (Phase 4, pure functions)
 
-`isAvailable()` → `false`. `describe()` → the Phase 4 contract (16 kHz, mono,
-float32; outputs pcm/frames/rms/silence). `acquire(who)` / `release(who)` — the
+| Function | Behaviour |
+|---|---|
+| `resample(input, fromHz, toHz, opts?)` | 41-tap Hamming-windowed sinc low-pass, then linear read; output length `round(n · toHz/fromHz)` |
+| `designLowPass(cutoff, taps)` / `applyFir(input, taps)` | the filter, exposed so it can be tested alone |
+| `frames(samples, size, hop?)` | fixed frames, last one zero-padded |
+| `rms(frame)` / `dbFromRms(v)` / `isSilent(frame, threshold?)` | level |
+| `createVad(opts?)` | `push(frame\|rms)` → `{ speaking, aboveThreshold, level, db, noiseFloor, threshold, frameIndex }`; `threshold()`, `noiseFloor()`, `stats()`, `reset()` |
+
+The VAD floor adapts only on frames that are **not** speech, so a reciter cannot
+train the gate to ignore them. It is a level gate, not a speech detector — its own
+header says so, and a test asserts the known limit.
+
+## modules/audio-engine.js — `STEAudioEngine` (Phase 4, capture)
+
+`create({ makeError, dsp, env?, mediaDevices?, AudioContext? })` — the last three
+are injection points so the pipeline can be tested without a microphone.
+
+| Method | Behaviour |
+|---|---|
+| `isAvailable()` | true only with `getUserMedia` + `AudioContext` |
+| `start(opts)` | `{ onFrame, onLevel, frameMs=40, maxMs=120000 }` → `{ sampleRateIn, sampleRateOut:16000, frameMs, frameSize, startedAt }` |
+| `stop(reason?)` | `{ durationMs, audioMs, sampleRateIn, pcmLength, frames, speechFrames, speechRatio, peak, pcm, vad }` |
+| `captureStatus()` | `{ available, owner, capturing, device, frameMs }` |
+| `describe()` | the contract, plus what is still not done |
+| `acquire(who)` / `release(who)` — the
 microphone single-owner lock (`audio_busy` on conflict).
 
-## modules/ai-adapter.js — `STEAiAdapter`
+## modules/ai-adapter.js — `STEAiAdapter` (+ `STEAiAdapter.createQuranLabAdapter`)
+
+`createQuranLabAdapter({ QuranLab, key })` is the real TajweedFormer V4 adapter.
+It is inert until a page supplies both, and then:
+
+| Method | Behaviour |
+|---|---|
+| `load()` | `TajweedClient.create({key})` → `client.model()`; returns `{ loaded, tokens, calibration, hasReference, sampleClips }`. Never silently downloads: the caller decides. |
+| `listen({ endOnSilenceMs, onChunk, stream? })` | iterates `session.chunks`; each chunk becomes `{ model, text, isFinal, settledCount, tokens[], words[], evidence[] }` |
+| `reference(surah, ayah)` | the model's own expected units, or `null` when not fetched |
+| `status()` | `{ sdkPresent, keyPresent, loaded, calibration }` |
+
+Verified against `sdk.quranlab.ai/docs/quickstart/web` and `/docs/feedback` on
+2026-12-14. **Calibration is read at runtime** and never copied into source;
+tokens carry `firstMs`/`peakMs`/`lastMs` in milliseconds; `decoded.settled` is a
+**count**, not a boolean.
+
+## modules/ai-adapter.js (seam)
 
 `attach(impl)` (needs `id`, `listen()`, `status()`), `detach()`,
 `isAvailable()`, `listen()` → **rejects** `ai_unavailable` with the reason,

@@ -1,0 +1,249 @@
+/* ste/test/ai.test.js — Phase 5 gate: the adapter, against a fake SDK.
+ *
+ * There is no web key and no 55 MB download in this sandbox, so the Quran Lab
+ * SDK is faked — but ONLY at its documented surface: TajweedClient.create,
+ * client.model(), model.listen(params), session.chunks (async iterable),
+ * chunk.decoded / chunk.heads. If the real SDK differs from that surface, this
+ * test would not notice; the point of the test is the adapter's own logic:
+ *
+ *   - refuse cleanly with the exact code when there is no SDK, no key, or no
+ *     loaded model (never a fake success);
+ *   - read thresholds from the model's calibration at RUNTIME, never from a
+ *     constant in source;
+ *   - translate seconds to milliseconds, drop unknown heads, and never invent
+ *     a token, word, score or verdict;
+ *   - refuse a result that smuggles a score in.
+ *
+ *   node ste/test/ai.test.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const STE = path.resolve(__dirname, '..');
+
+let passed = 0;
+const failures = [];
+function ok(name, cond, detail) {
+  if (cond) { passed++; console.log('  ✓ ' + name); }
+  else { failures.push(name + (detail ? ' — ' + detail : '')); console.log('  ✗ ' + name + (detail ? ' — ' + detail : '')); }
+}
+function eq(name, a, b) { ok(name, JSON.stringify(a) === JSON.stringify(b), 'got ' + JSON.stringify(a) + ', expected ' + JSON.stringify(b)); }
+
+/* ---- fakes, shaped exactly like the documented SDK ------------------- */
+
+function makeSdk(opts) {
+  opts = opts || {};
+  const log = { created: 0, modelCalls: 0, listenParams: null };
+
+  function chunk(i, words) {
+    return {
+      decoded: {
+        text: words.join(' '),
+        // documented token shape: id / name / firstMs / peakMs / lastMs / confidence
+        tokens: words.map((w, k) => ({
+          id: k + 1, name: w,
+          firstMs: 400 * k, peakMs: 400 * k + 170, lastMs: 400 * k + 350,
+          confidence: 0.9
+        })),
+        words: words.map((w, k) => ({ text: w, firstMs: 400 * k, lastMs: 400 * k + 350 })),
+        settled: i > 0 ? 3 : 0,          // a COUNT, per the docs
+        isFinal: i === (opts.chunks || 3) - 1
+      },
+      heads: {
+        log_probs: { log_probs: -0.2 - i * 0.01, conf: 0.8 },
+        timing_log_probs: { log_probs: -0.5 },
+        attr_ghunna: { log_probs: -0.7 },
+        gem: { log_probs: -0.9 },
+        // a head this project does not use must be ignored
+        mystery_head: { log_probs: -42 }
+      }
+    };
+  }
+
+  const QuranLab = {
+    TajweedClient: {
+      // the quickstart awaits this call, so the fake is async too
+      create(config) {
+        log.created++;
+        log.key = config && config.key;
+        return Promise.resolve({
+          model() {
+            log.modelCalls++;
+            return Promise.resolve({
+              calibration: {
+                source: 'the model itself',
+                heads: { attr_ghunna: { status: 'unverified', threshold: 0.61 } },
+                statuses: ['validated', 'experimental', 'unverified', 'off']
+              },
+              tokens: { a: 1, b: 2 },
+              reference: { 1: { 1: { units: [4, 5, 6], words: 4 } } },
+              sampleClips: ['clip-a', 'clip-b'],
+              listen(params) {
+                log.listenParams = params;
+                const n = opts.chunks || 3;
+                let i = 0;
+                return Promise.resolve({
+                  chunks: {
+                    [Symbol.asyncIterator]() { return this; },
+                    next() {
+                      if (i >= n) return Promise.resolve({ done: true });
+                      const value = chunk(i, ['بِسْمِ', 'اللَّهِ', 'الرَّحْمَنِ']);
+                      i++;
+                      return Promise.resolve({ done: false, value });
+                    }
+                  }
+                });
+              }
+            });
+          }
+        });
+      }
+    }
+  };
+
+  return { QuranLab, log };
+}
+
+function load() {
+  const sandbox = { window: {}, console };
+  vm.createContext(sandbox);
+  // Only the adapter is needed here; it has no dependency on the core.
+  vm.runInContext(fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8'), sandbox);
+  return sandbox.window.STEAiAdapter;
+}
+
+(async function () {
+  const MOD = load();
+
+  console.log('\n1. no SDK, no key: refusals, not fake success');
+  {
+    const noSdk = MOD.createQuranLabAdapter({});
+    let code = null;
+    await noSdk.load().catch((e) => { code = e.code; });
+    eq('without the SDK the load fails with sdk_unavailable', code, 'sdk_unavailable');
+
+    const noKey = MOD.createQuranLabAdapter({ QuranLab: {} });
+    code = null;
+    await noKey.load().catch((e) => { code = e.code; });
+    eq('with an SDK but no key: sdk_unavailable (client surface missing)', code, 'sdk_unavailable');
+
+    const { QuranLab } = makeSdk();
+    const keyless = MOD.createQuranLabAdapter({ QuranLab });
+    code = null;
+    await keyless.load().catch((e) => { code = e.code; });
+    eq('with a real client surface but no key: key_missing', code, 'key_missing');
+
+    code = null;
+    await keyless.listen().catch((e) => { code = e.code; });
+    eq('listen() before load() is model_not_loaded', code, 'model_not_loaded');
+  }
+
+  console.log('\n2. the adapter loads from the documented surface only');
+  {
+    const { QuranLab, log } = makeSdk();
+    const adapter = MOD.createQuranLabAdapter({ QuranLab, key: 'test-key-not-real' });
+    eq('status before load', [adapter.status().sdkPresent, adapter.status().keyPresent, adapter.status().loaded],
+      [true, true, false]);
+
+    const info = await adapter.load();
+    eq('the client was created exactly once', log.created, 1);
+    eq('the key was passed through', log.key, 'test-key-not-real');
+    eq('the model was asked for once', log.modelCalls, 1);
+    eq('it reports itself loaded', info.loaded, true);
+    eq('it reports the token vocabulary it was given', info.tokens, 2);
+    eq('it notices the reference data is present', info.hasReference, true);
+    eq('and counts the sample clips', info.sampleClips, 2);
+    // the reference lookup is passed through, and refuses to guess
+    eq('an ayah of the reference resolves', adapter.reference(1, 1).units, [4, 5, 6]);
+    eq('an ayah that is not in it resolves to null', adapter.reference(2, 282), null);
+
+    // thresholds must come from the model, not from source
+    eq('calibration is copied from the model, at runtime',
+      info.calibration.heads.attr_ghunna.threshold, 0.61);
+    const again = await adapter.load();
+    ok('calibration is a fresh copy on every call',
+      again.calibration !== info.calibration &&
+      JSON.stringify(again.calibration) === JSON.stringify(info.calibration));
+
+    // the source must not contain a hard-coded threshold
+    const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
+    ok('no 0.61 threshold is baked into the adapter source', src.indexOf('0.61') === -1);
+  }
+
+  console.log('\n3. a take becomes STE-shaped results, never a verdict');
+  {
+    const { QuranLab, log } = makeSdk({ chunks: 3 });
+    const adapter = MOD.createQuranLabAdapter({ QuranLab, key: 'k' });
+    await adapter.load();
+
+    const seen = [];
+    const summary = await adapter.listen({
+      endOnSilenceMs: 1200,
+      onChunk: (r) => seen.push(r)
+    });
+
+    eq('the silence setting reaches the SDK', log.listenParams.endOnSilenceMs, 1200);
+    eq('every chunk was reported', seen.length, 3);
+    eq('the summary counts chunks', summary.chunks, 3);
+    eq('the last text is kept', summary.lastText, 'بِسْمِ اللَّهِ الرَّحْمَنِ');
+    eq('the final chunk is marked final', seen[2].isFinal, true);
+
+    const first = seen[0];
+    ok('a result names the model', first.model.id === 'quran-lab/tajweedformer-v4');
+    eq('three tokens became three tokens', first.tokens.length, 3);
+    eq('token times are milliseconds, as documented', first.tokens[1].firstMs, 400);
+    eq('token peak and end are carried', [first.tokens[1].peakMs, first.tokens[1].lastMs], [570, 750]);
+    eq('token confidence is carried', first.tokens[0].confidence, 0.9);
+    eq('token names survive', first.tokens[1].name, 'اللَّهِ');
+    eq('words kept their timing', first.words[1].lastMs, 750);
+    eq('settled is a count, not a boolean', [seen[0].settledCount, seen[1].settledCount], [0, 3]);
+    ok('there is no score anywhere in a result', !('score' in first) && !('verdict' in first));
+
+    // heads: only the documented, required ones survive
+    const headNames = first.evidence.map((e) => e.head);
+    ok('evidence names only known heads', headNames.every((h) => MOD.REQUIRED_HEADS.indexOf(h) > -1),
+      JSON.stringify(headNames));
+    ok('the unknown head was dropped', headNames.indexOf('mystery_head') === -1);
+    eq('every evidence item is an ai_model reading', first.evidence.every((e) => e.source === 'ai_model'), true);
+    ok('evidence carries the raw log-prob, not a judgement',
+      typeof first.evidence[0].value === 'number' && !('wrong' in first.evidence[0]));
+  }
+
+  console.log('\n4. the core refuses a model that tries to judge');
+  {
+    const sandbox = { window: {}, console };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(STE, 'ste-core.js'), 'utf8'), sandbox);
+    vm.runInContext(fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8'), sandbox);
+    const W = sandbox.window;
+
+    const meta = W.STEAiAdapter.create({ makeError: W.STE.SteError });
+
+    eq('a result with a score is refused',
+      /score/i.test(meta.validateResult({ score: 92, evidence: [] })), true);
+    eq('a result with a verdict is refused',
+      /verdict/i.test(meta.validateResult({ verdict: 'good', evidence: [] })), true);
+    eq('a result with "wrong" is refused',
+      /verdict/i.test(meta.validateResult({ wrong: true, evidence: [] })), true);
+    eq('a clean result passes', meta.validateResult({ evidence: [] }), null);
+    eq('an adapter without listen() is refused',
+      (() => { try { meta.attach({ id: 'x', status: () => ({}) }); return null; } catch (e) { return e.code; } })(),
+      'module_invalid');
+
+    // no model attached → the engine-facing refusal is still exact
+    let code = null;
+    await meta.listen().catch((e) => { code = e.code; });
+    eq('no attached model still means ai_unavailable', code, 'ai_unavailable');
+  }
+
+  console.log('\n' + '='.repeat(60));
+  console.log('Phase 5 AI adapter tests: ' + passed + '/' + (passed + failures.length) + ' passed');
+  if (failures.length) {
+    console.log('\nFAILURES:');
+    failures.forEach((f) => console.log('  • ' + f));
+    process.exit(1);
+  }
+  console.log('ALL CHECKS PASSED');
+})();

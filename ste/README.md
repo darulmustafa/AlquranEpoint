@@ -1,6 +1,6 @@
 # Salamot Tajweed Engine (STE)
 
-**Version 0.2.0 — Phase 1 core · Phase 2 text · Phase 3 rule sites.**
+**Version 0.3.0 — Phases 1–5: core · Quran text · rule sites · microphone capture · model adapter.**
 
 STE is an engine that will read a learner's Quran recitation and explain it the
 way a tajweed teacher would. It is **not built yet**. Phase 1 built the skeleton,
@@ -19,11 +19,18 @@ today and what does not.
 > - 18 tajweed rules with honest statuses — **none of them validated**.
 > - Evaluation that groups findings and **never** invents a score.
 > - Bengali feedback that always says when a rule is unverified.
-> - A separate test page and **231 automated checks**.
+> - **Real microphone capture:** 16 kHz mono, 40 ms frames, an adaptive silence
+>   gate, one owner for the microphone, and the take retained as PCM.
+> - **A finished TajweedFormer V4 adapter** that loads only when a Quran Lab key
+>   is supplied — and refuses with the exact reason when it is not.
+> - A separate test page and **331 automated checks**.
 >
 > ### What does NOT work yet
-> - **No microphone. No audio analysis. No AI model.** Nothing you say reaches
->   STE, and the test page says so in a red notice.
+> - **The microphone records, but nothing is recognised.** What you say is
+>   captured and gated; no sound is identified, so no tajweed is judged.
+> - **The model is not switched on.** It needs a Quran Lab web key registered to
+>   `darulmustafa.github.io`; that key is the project owner's, and the 55.5 MB
+>   first download is a decision, not something to fetch silently.
 > - **No score.** `score: null` until an expert-reviewed scoring model exists.
 > - **A rule site is not a finding.** "Ikhfa applies on the word مِن here" is a
 >   fact about the printed text. Whether *you* performed it is not known, and
@@ -49,8 +56,10 @@ and needs no build step (you can also open the file directly from disk).
 Run the automated checks:
 
 ```bash
-node ste/test/core.test.js       # 140 checks, plain Node, nothing to install
+node ste/test/core.test.js       # 143 checks, plain Node, nothing to install
 node ste/test/reference.test.js  # 91 checks on the words and the rule sites
+node ste/test/audio.test.js      # 56 checks on capture — no microphone needed
+node ste/test/ai.test.js         # 41 checks on the adapter — no SDK key needed
 ```
 
 ---
@@ -79,8 +88,9 @@ ste/
 ├── ste-test.html                 the separate test page
 ├── ste-core.js                   engine, sessions, observations, reports
 ├── modules/
-│   ├── audio-engine.js           stub + microphone single-owner lock      (Phase 4)
-│   ├── ai-adapter.js             model seam + result inspection           (Phase 5)
+│   ├── audio-dsp.js              resample, frames, silence gate (pure)    (Phase 4)
+│   ├── audio-engine.js           real capture + single-owner lock         (Phase 4)
+│   ├── ai-adapter.js             seam + Quran Lab adapter (needs a key)   (Phase 5)
 │   ├── arabic-text.js            letters + harakat + letter classes       (Phase 2)
 │   ├── ayah-store.js             words by ayah, 6236 ayahs                (Phase 2)
 │   ├── quran-reference.js        metadata + words + rule sites            (Phase 2)
@@ -98,9 +108,12 @@ ste/
 │   ├── ARCHITECTURE.md           how the pieces fit, and what is missing
 │   ├── MODULE-INTERFACES.md      every function a module exposes
 │   ├── DEVELOPMENT-ROADMAP.md    12 phases, with the blockers named
-│   └── TEST-REPORT.md            the run, the gaps, the reproduction steps
-├── test/core.test.js             140 checks — the engine contract
-└── test/reference.test.js        91 checks — the text and the rule sites
+│   ├── SDK-FACTS.md              every Quran Lab fact, dated and sourced
+│   └── TEST-REPORT.md            the runs, the gaps, the reproduction steps
+├── test/core.test.js             143 checks — the engine contract
+├── test/reference.test.js        91 checks — the text and the rule sites
+├── test/audio.test.js            56 checks — capture, browser faked
+└── test/ai.test.js               41 checks — adapter, SDK faked
 ```
 
 ## Regenerating the data
@@ -125,16 +138,22 @@ written from memory.
   `data/quran/pages/*.json`; rebuilt into `ste/data/ste-words.js` by
   `tools/build_ste_words.mjs`.
 - **Model facts** (38-token vocabulary, the twelve heads, calibration statuses,
-  the web SDK's loader URL, the 55.5 MB first download): the Quran Lab
-  documentation, read on 2026-12-14 and quoted with that date. These are
-  documentation, not our measurements.
+  async `TajweedClient.create`, millisecond token times, `settled` as a count,
+  the loader URL, the 55.5 MB first download): the Quran Lab documentation, read
+  on 2026-12-14. Every one is collected with its source in
+  `docs/SDK-FACTS.md`. These are documentation, not our measurements.
 - **GitHub Pages cannot host a model server.** If a future phase needs one, that
   is a separate service with its own costs; a static page cannot run it.
 
 ## Next
 
-Phase 4 (audio capture) can start now: the model's input contract is documented
-(16 kHz mono float32) and the microphone lock already exists. Phase 5 is blocked
-on a Quran Lab web key for `darulmustafa.github.io` — that key belongs to the
-project owner, not to code. The seven undetected text rules and phoneme ids are
-tracked in `docs/DEVELOPMENT-ROADMAP.md`.
+**Phase 6 — turn what the model heard into evidence.** For each expected unit of
+an ayah (from `model.reference`), compute the full-sequence CTC forward
+log-probability of the expected sequence and of each single-unit alternative, on
+`log_probs` and `inter1_log_probs`, fuse them with the calibration's own weight
+`a`, clip, and compare with the calibration's threshold for that context and
+class. Start on the `strict` set, which is fitted to the fewest false flags.
+
+Two things block a real run, and both belong to the project owner: the Quran Lab
+**web key** for `darulmustafa.github.io`, and approval of the 55.5 MB first
+download on classroom phones.

@@ -1,10 +1,17 @@
 # STE — Test Report
 
-**Engine:** Salamot Tajweed Engine v0.2.0 (Phase 1 + Phase 2 text + Phase 3 rule sites)
-**Runs:** `node ste/test/core.test.js` · `node ste/test/reference.test.js`
-—— plain Node, no browser, no npm install, works on `file://`
+**Engine:** Salamot Tajweed Engine v0.3.0
+(Phase 1 core · Phase 2 text · Phase 3 rule sites · Phase 4 capture · Phase 5 model adapter)
+**Runs:** four suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **140 / 140 core checks + 91 / 91 reference checks = 231 checks passed** (exit code 0)
+**Result:** **143 + 91 + 56 + 41 = 331 checks passed** (exit code 0)
+
+| Suite | Checks | What it gates |
+|---|---|---|
+| `node ste/test/core.test.js` | **143** | the engine contract, the evidence policy, honest refusals |
+| `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
+| `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
+| `node ste/test/ai.test.js` | **41** | the model adapter, through a faked SDK |
 
 Every number below is copied from a run, not typed from memory.
 
@@ -147,14 +154,70 @@ failure would be dangerous rather than inconvenient:
 ## Reproduction
 
 ```bash
-node ste/test/core.test.js           # 140 checks
+node ste/test/core.test.js           # 143 checks
 node ste/test/reference.test.js      # 91 checks
+node ste/test/audio.test.js          # 56 checks — no microphone needed
+node ste/test/ai.test.js             # 41 checks — no SDK key needed
 node tools/build_ste_words.mjs       # regenerate 6236 / 77448 words
 node tools/build_ste_reference.mjs   # regenerate the 114/6236 reference
 python3 -m http.server 8000          # then open /ste/ste-test.html
 ```
 
-## Full run output — core
+The audio and AI suites need **no hardware and no account**: the browser APIs and
+the Quran Lab SDK are faked at their documented surface, so what is tested is our
+code — resampling, framing, the gate, the lock, cleanup, refusals, translation of
+SDK output — not theirs.
+
+## Phase 4 and 5: what the new suites prove, and what they cannot
+
+### Audio (`audio.test.js`, 56 checks)
+
+- A 440 Hz tone recorded at **48 kHz** comes out of the pipeline at 16 kHz **still
+  440 Hz**, at its original amplitude.
+- 12 kHz content is **filtered away**, not folded to 4 kHz; the test also shows
+  that naive decimation *does* alias, so the filter is not decoration.
+- 1.2 s of audio makes 30 frames of exactly 640 samples; the tail is padded with
+  zeros, not dropped.
+- A quiet room is never speech; a reciter who starts at frame 0 is detected from
+  frame 0; 3 s of continuous recitation is detected in every frame.
+- **The stated limit is asserted**: a perfectly steady loud tone reads as speech,
+  because a level gate cannot tell it from a held vowel. The module's header says
+  so; the test locks it in so nobody "fixes" it into a lie.
+- One microphone owner: a second holder gets `audio_busy`.
+- The track is stopped, the AudioContext closed, the lock released — checked after
+  every take, including the failed ones.
+- Permission refusal gives `microphone_denied`, not a generic error.
+
+### AI adapter (`ai.test.js`, 41 checks)
+
+- No SDK → `sdk_unavailable`; SDK but no key → `key_missing`; `listen()` before
+  `load()` → `model_not_loaded`. Never a fake success.
+- `TajweedClient.create` is awaited, because the documentation awaits it.
+- Token times are **milliseconds** (`firstMs`/`peakMs`/`lastMs`), and `settled` is
+  stored as a **count**.
+- Thresholds are read from `model.calibration` at runtime; a test asserts that the
+  adapter's source does not contain the fake model's threshold value.
+- Only the documented heads become evidence; an unknown head is dropped, and no
+  evidence item carries a verdict.
+- The core refuses a result containing `score`, `verdict` or `wrong`.
+
+### What no test can prove here
+
+- **The real SDK has never been run from this sandbox.** There is no web key and
+  no 55.5 MB download. Everything about the SDK above is either quoted from
+  `sdk.quranlab.ai` (see `ste/docs/SDK-FACTS.md`) or exercised against a fake with
+  the same shape. The first real run must be done by the project owner on
+  `darulmustafa.github.io`.
+- **A real microphone has never been opened here.** The fake feeds exact PCM; a
+  phone in a classroom is noisier, and its auto-gain may move the level under the
+  gate.
+- **No tajweed is judged from audio.** The model returns what it heard; Phase 6
+  (CTC forward comparison against `model.reference`) is where that becomes
+  evidence, and it is not written.
+
+## Full run output
+
+### `core.test.js`
 
 ```
 
@@ -290,9 +353,12 @@ python3 -m http.server 8000          # then open /ste/ste-test.html
   ✓ evaluate() returns no findings and says why
 
 9. honest stubs
-  ✓ audio engine reports itself unavailable
+  ✓ audio engine reports itself unavailable without a browser
   ✓ audio engine status
-  ✓ audio engine lists what is missing
+  ✓ the module reports capture availability separately
+  ✓ audio engine still lists what it cannot do
+  ✓ start() refuses cleanly instead of throwing
+  ✓ the contract still says 16 kHz mono float32
   ✓ microphone lock can be taken
   ✓ a second holder is refused
   ✓ the lock is released
@@ -323,12 +389,12 @@ python3 -m http.server 8000          # then open /ste/ste-test.html
   ✓ a module registration in one engine does not leak
 
 ============================================================
-Phase 1 core tests: 140/140 passed
+Phase 1 core tests: 143/143 passed
 ALL CHECKS PASSED
   ✓ listen() rejects with ai_unavailable
 ```
 
-## Full run output — reference
+### `reference.test.js`
 
 ```
 
@@ -403,7 +469,7 @@ ALL CHECKS PASSED
   ✓ the scan finishes in a few seconds
   ✓ all eleven implemented rules fire somewhere
   ✓ the totals are plausible (92k sites)
-     (92145 sites over 6236 ayahs in 0.4s)
+     (92145 sites over 6236 ayahs in 0.5s)
   ✓ shadda sites
   ✓ madd tabeei sites
   ✓ ghunnah mushaddadah sites
@@ -442,5 +508,142 @@ ALL CHECKS PASSED
 
 ============================================================
 Phase 2/3 reference tests: 91/91 passed
+ALL CHECKS PASSED
+```
+
+### `audio.test.js`
+
+```
+
+1. resampling is not naive decimation
+  ✓ 48 kHz → 16 kHz keeps the duration
+  ✓ 16 kHz → 16 kHz is a copy
+  ✓ a 440 Hz tone stays 440 Hz
+  ✓ its amplitude is not crushed
+  ✓ 12 kHz content is filtered away, not aliased to 4 kHz
+  ✓ (sanity: naive decimation of the same signal DOES alias)
+  ✓ a 200 Hz tone passes the filter
+
+2. framing
+  ✓ one second at 16 kHz is 25 frames of 40 ms
+  ✓ every frame is 640 samples
+  ✓ the tail is padded, not dropped
+  ✓ and the pad is zeros
+  ✓ a 40 ms frame is 640 samples at 16 kHz
+
+3. the voice gate: a level gate, with its limits stated
+  ✓ a quiet room is never speech
+  ✓ and its floor follows the room down
+  ✓ the first voiced frame is speech
+  ✓ 3 s of speech with no lead-in is detected in every frame
+  ✓ a 3-frame pause inside speech keeps it speaking
+  ✓ a long pause ends it
+  ✓ KNOWN LIMIT: a steady 20 dB tone reads as speech
+  ✓ stats report a ratio in [0,1]
+
+4. one microphone owner
+  ✓ available when the browser has the APIs
+  ✓ status is a string, not a function
+  ✓ nothing is capturing yet
+  ✓ a lock can be taken
+  ✓ a second owner is refused
+  ✓ the lock can be released
+  ✓ and the owner list is empty
+
+5. end-to-end capture through a fake browser
+  ✓ the device rate is reported, not assumed
+  ✓ the pipeline rate is 16 kHz
+  ✓ the frame size follows frameMs
+  ✓ exactly one AudioContext was created
+  ✓ a script processor was created
+  ✓ the module reports it is capturing
+  ✓ 1.2 s is 30 frames of 40 ms
+  ✓ every frame is 640 samples
+  ✓ frame offsets are in milliseconds
+  ✓ the tone is above the gate
+  ✓ the level callback fired for every frame
+  ✓ stop() returns the take
+  ✓ the take is 16 kHz PCM
+  ✓ the track was stopped
+  ✓ the AudioContext was closed
+  ✓ the module is no longer capturing
+  ✓ the lock was released
+
+6. refusals are specific
+  ✓ permission refusal is microphone_denied
+  ✓ and the lock is not left held
+  ✓ stop() without a capture is no_session
+  ✓ two captures at once are refused
+
+7. the engine attaches the take to the open session
+  ✓ capture without a session is refused
+  ✓ capture starts on the session
+  ✓ stopping returns the take
+  ✓ the engine take is 16 kHz
+  ✓ and the engine is no longer capturing
+  ✓ capture is advertised
+  ✓ analysis is still absent
+  ✓ and there is still no score
+
+============================================================
+Phase 4 audio tests: 56/56 passed
+ALL CHECKS PASSED
+```
+
+### `ai.test.js`
+
+```
+
+1. no SDK, no key: refusals, not fake success
+  ✓ without the SDK the load fails with sdk_unavailable
+  ✓ with an SDK but no key: sdk_unavailable (client surface missing)
+  ✓ with a real client surface but no key: key_missing
+  ✓ listen() before load() is model_not_loaded
+
+2. the adapter loads from the documented surface only
+  ✓ status before load
+  ✓ the client was created exactly once
+  ✓ the key was passed through
+  ✓ the model was asked for once
+  ✓ it reports itself loaded
+  ✓ it reports the token vocabulary it was given
+  ✓ it notices the reference data is present
+  ✓ and counts the sample clips
+  ✓ an ayah of the reference resolves
+  ✓ an ayah that is not in it resolves to null
+  ✓ calibration is copied from the model, at runtime
+  ✓ calibration is a fresh copy on every call
+  ✓ no 0.61 threshold is baked into the adapter source
+
+3. a take becomes STE-shaped results, never a verdict
+  ✓ the silence setting reaches the SDK
+  ✓ every chunk was reported
+  ✓ the summary counts chunks
+  ✓ the last text is kept
+  ✓ the final chunk is marked final
+  ✓ a result names the model
+  ✓ three tokens became three tokens
+  ✓ token times are milliseconds, as documented
+  ✓ token peak and end are carried
+  ✓ token confidence is carried
+  ✓ token names survive
+  ✓ words kept their timing
+  ✓ settled is a count, not a boolean
+  ✓ there is no score anywhere in a result
+  ✓ evidence names only known heads
+  ✓ the unknown head was dropped
+  ✓ every evidence item is an ai_model reading
+  ✓ evidence carries the raw log-prob, not a judgement
+
+4. the core refuses a model that tries to judge
+  ✓ a result with a score is refused
+  ✓ a result with a verdict is refused
+  ✓ a result with "wrong" is refused
+  ✓ a clean result passes
+  ✓ an adapter without listen() is refused
+  ✓ no attached model still means ai_unavailable
+
+============================================================
+Phase 5 AI adapter tests: 41/41 passed
 ALL CHECKS PASSED
 ```

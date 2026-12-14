@@ -40,7 +40,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.2.0';
+  var VERSION = '0.3.0';
   var ENGINE_NAME = 'Salamot Tajweed Engine';
 
   /* 38 tokens is the TajweedFormer V4 vocabulary size; recorded here only as a
@@ -573,6 +573,15 @@
 
     function resetSession() {
       var had = session ? session.id : null;
+      // A dangling capture would keep the microphone open with no session to
+      // attribute it to; drop it with the session.
+      if (capture && typeof modules['audio-engine'] !== 'undefined') {
+        try {
+          var a = modules['audio-engine'] && modules['audio-engine'].impl;
+          if (a && a.status && a.status().capturing) a.stop('session_reset');
+        } catch (e) { /* the lock is released either way below */ }
+        capture = null;
+      }
       session = null;
       emit('session:reset', { id: had });
       return had;
@@ -644,6 +653,66 @@
       };
     }
 
+    /* ---- microphone capture (Phase 4) ---- */
+    /* The core owns the take, not the UI. One capture at a time, and it is
+       attached to the open session so a finished take cannot be attributed to
+       the next one. The audio module keeps its own lock for callers that use it
+       directly; this is the same rule at the engine level. */
+    var capture = null;
+
+    function startCapture(opts) {
+      opts = opts || {};
+      var audio = modules['audio-engine'] && modules['audio-engine'].impl;
+      if (!audio) {
+        throw SteError(ErrorCode.MODULE_NOT_FOUND,
+          'capture needs the audio-engine module to be registered');
+      }
+      if (capture) {
+        throw SteError('audio_busy', 'a capture is already running; stop it first');
+      }
+      var s = requireSession();
+      return Promise.resolve(audio.start(opts)).then(function (info) {
+        capture = { sessionId: s.id, info: info, engine: 'audio-engine' };
+        emit('capture:started', { sessionId: s.id, sampleRateIn: info.sampleRateIn });
+        return info;
+      });
+    }
+
+    function stopCapture(reason) {
+      var audio = modules['audio-engine'] && modules['audio-engine'].impl;
+      if (!audio) {
+        throw SteError(ErrorCode.MODULE_NOT_FOUND,
+          'capture needs the audio-engine module to be registered');
+      }
+      if (!capture) {
+        throw SteError('no_session', 'no capture is running');
+      }
+      var which = capture;
+      return Promise.resolve(audio.stop(reason)).then(function (res) {
+        capture = null;
+        emit('capture:stopped', {
+          sessionId: which.sessionId,
+          durationMs: res.durationMs,
+          speechRatio: res.speechRatio
+        });
+        return res;
+      });
+    }
+
+    /* What the engine knows about the take WITHOUT analysing it: duration,
+       how much of it was above the room's noise floor, peak level. No finding
+       is derived from this, and it is not put in a report as a verdict. */
+    function captureStatus() {
+      if (!capture) return null;
+      return {
+        sessionId: capture.sessionId,
+        sampleRateIn: capture.info.sampleRateIn,
+        sampleRateOut: capture.info.sampleRateOut,
+        frameMs: capture.info.frameMs,
+        startedAt: capture.info.startedAt
+      };
+    }
+
     /* ---- engine metadata ---- */
     function status() {
       var s = session;
@@ -656,7 +725,12 @@
           : null,
         modules: getModules(),
         session: s ? { id: s.id, state: s.state, observations: s.observations.length } : null,
-        audio: { analysis: false, aiModel: false },
+        audio: {
+          capture: !!(modules['audio-engine'] && modules['audio-engine'].impl.isAvailable()),
+          capturing: !!capture,
+          analysis: false,          // still: no phonemes, no findings from audio
+          aiModel: false
+        },
         scoring: { available: false, status: 'not_available' }
       };
     }
@@ -684,6 +758,9 @@
       getActiveSession: getActiveSession,
       resetSession: resetSession,
       analyseText: analyseText,
+      startCapture: startCapture,
+      stopCapture: stopCapture,
+      captureStatus: captureStatus,
       // constants, frozen so a caller cannot edit the vocabulary
       ObservationStatus: OBSERVATION_STATUS,
       ObservationSource: OBSERVATION_SOURCE,

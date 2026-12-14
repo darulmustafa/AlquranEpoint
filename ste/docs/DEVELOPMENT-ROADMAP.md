@@ -68,24 +68,43 @@ says `phoneme-ids`.
 **A text site is not a finding.** It has no `fromMs`/`toMs`, so the evidence
 policy refuses to turn it into `possible_issue`; a test asserts the refusal.
 
-## Phase 4 — Audio processing engine
+## Phase 4 — Audio processing engine ✅ DONE (untested on a real phone)
 
-- 16 kHz mono float32 capture, 40 ms frames, RMS, silence marks.
-- One owner for the microphone (the lock already exists).
-- Verify on an entry-level Android phone in Chrome and in HopWeb.
+- `audio-dsp.js`: 41-tap sinc resampler (anti-aliasing proved by test),
+  40 ms framing, RMS/dB, and an adaptive silence gate with hangover.
+- `audio-engine.js`: real `getUserMedia` capture, device rate reported not
+  assumed, mono downmix at 16 kHz, PCM retained, one microphone owner enforced.
+- `engine.startCapture()/stopCapture()` attach the take to the open session and
+  emit `capture:started` / `capture:stopped`.
+- 56 checks through a faked browser: 48 kHz → 16 kHz keeps a 440 Hz tone at
+  440 Hz, 12 kHz is filtered rather than aliased, tracks are stopped, contexts
+  closed and locks released after every take, including failures.
+- Test page: a real recording panel with a live level meter.
 
-## Phase 5 — Model adapter (TajweedFormer V4)
+**Still open:** it has never been run on a phone in Chrome or in HopWeb. The
+fake feeds exact PCM; a classroom is noisier.
 
-Blocked on two decisions that belong to the project owner, not to code:
+## Phase 5 — Model adapter (TajweedFormer V4) ◐ ADAPTER WRITTEN, KEY MISSING
 
-1. a **web key** for `darulmustafa.github.io` (sign in at sdk.quranlab.ai and
-   register the origin);
-2. approval of the first-run download (55.5 MB) for classroom phones.
+`createQuranLabAdapter()` is written against the documented SDK surface and
+covered by 41 checks through a faked SDK. It awaits `TajweedClient.create`,
+loads `client.model()`, iterates `session.chunks`, translates milliseconds and
+`settled` correctly, reads thresholds from `model.calibration` at **runtime**,
+and returns tokens/words/evidence — never a score or a verdict.
 
-Then: attach an adapter implementing `ai-adapter.js`'s contract, prove it with
-`model.sampleClips` (real output, no microphone), and inspect every result with
-`validateResult()` before the core sees it. Read thresholds from
-`model.calibration` at runtime — never copy a number into source.
+What is left is not code:
+
+1. a **web key** for `darulmustafa.github.io` (the owner registers the origin);
+2. approval of the 55.5 MB first download for classroom phones.
+
+The key is typed into the page; it is never committed. Until then the adapter
+refuses with `key_missing` / `sdk_unavailable`, and the engine keeps reporting
+`aiModel: false`.
+
+Verified SDK facts live in `docs/SDK-FACTS.md` (read 2026-12-14). Among them:
+`TajweedClient.create` is async, token times are already in milliseconds,
+`decoded.settled` is a count, and gemination is `off` while qalqalah is
+`experimental` in this release.
 
 ## Phase 6 — Arabic phoneme analysis
 
@@ -135,9 +154,9 @@ Then: attach an adapter implementing `ai-adapter.js`'s contract, prove it with
 Phase 1  ✅ core, modules, sessions, evidence policy, 140 checks
 Phase 2  ◐  all 77 448 words of the Quran + letter segmentation; phoneme ids NOT done
 Phase 3  ◐  11 of 18 rules have text sites (92 145 sites); 7 rules not detected
-Phase 4  ✗  no audio
-Phase 5  ✗  no model, no key
-Phase 6+ ✗
+Phase 4  ✅  capture + resample + gate, 56 checks; not yet tried on a phone
+Phase 5  ◐  adapter written and tested against a fake; blocked on a web key
+Phase 6+ ✗  no phoneme comparison, no evidence from audio
 ```
 
 ## Current blockers, stated plainly
@@ -145,6 +164,6 @@ Phase 6+ ✗
 | Blocker | Owner | Needed by |
 |---|---|---|
 | phonemised reference aligned to the 38-token vocabulary | needs a licensed source; the printed words are not enough | Phase 2 remainder / 6 |
-| Quran Lab web key for the Pages origin | project owner (account) | Phase 5 |
+| Quran Lab web key for the Pages origin | project owner (account) | Phase 5 — the only thing between the adapter and real output |
 | expert review of scoring | a human tajweed teacher | Phase 8 |
 | false-alarm measurements | recordings of correct recitation | Phase 10 |
