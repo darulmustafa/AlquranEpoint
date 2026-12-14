@@ -1,10 +1,10 @@
 # STE — Test Report
 
-**Engine:** Salamot Tajweed Engine v0.3.0
-(Phase 1 core · Phase 2 text · Phase 3 rule sites · Phase 4 capture · Phase 5 model adapter)
-**Runs:** four suites, plain Node, no browser, no npm install, works on `file://`
+**Engine:** Salamot Tajweed Engine v0.4.0
+(Phases 1–6: core · Quran text · rule sites · capture · model adapter · CTC evidence)
+**Runs:** five suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **143 + 91 + 56 + 41 = 331 checks passed** (exit code 0)
+**Result:** **143 + 91 + 56 + 41 + 50 = 381 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
@@ -12,6 +12,7 @@
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
 | `node ste/test/ai.test.js` | **41** | the model adapter, through a faked SDK |
+| `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 
 Every number below is copied from a run, not typed from memory.
 
@@ -214,6 +215,58 @@ SDK output — not theirs.
 - **No tajweed is judged from audio.** The model returns what it heard; Phase 6
   (CTC forward comparison against `model.reference`) is where that becomes
   evidence, and it is not written.
+
+## Reproduction
+
+```bash
+node ste/test/core.test.js           # 143 checks
+node ste/test/reference.test.js      # 91 checks
+node ste/test/audio.test.js          # 56 checks — no microphone needed
+node ste/test/ai.test.js             # 41 checks — no SDK key needed
+node ste/test/ctc.test.js            # 50 checks — no model needed
+node tools/build_ste_words.mjs       # regenerate 6236 / 77448 words
+node tools/build_ste_reference.mjs   # regenerate the 114/6236 reference
+python3 -m http.server 8000          # then open /ste/ste-test.html
+```
+
+No suite needs hardware, an account or a network.
+
+## Phase 6: the arithmetic, checked against brute force
+
+The CTC forward algorithm is the one piece whose bug would be invisible — it
+returns a plausible negative number either way. So it is not tested against
+remembered values: for every small case the test **enumerates every possible
+frame→token assignment, collapses it, and sums the exact probability**, then
+compares. 108 such cases agree to 1e-9.
+
+What else the suite pins down:
+
+- the **sign convention**: a positive ratio means the alternative fits the audio
+  better than the expectation;
+- the **best** alternative is used, not the first one offered;
+- an impossible sequence is `-Infinity`, and an impossible *expectation* yields
+  `null` rather than a huge fake number;
+- the blank token cannot be passed as a label (it once silently "worked" and
+  produced a meaningless number);
+- fusion needs the calibration's weight `a`; without it the result is `null`, not
+  a default of 0.5;
+- a class whose status is `off` is never compared, and an `unverified` class is
+  never reported as `measured`;
+- a threshold that is absent is `null`, never a default;
+- **measured evidence with no time span is still refused by the core**: a
+  `possible_issue` needs a place in the ayah *and* a span of audio, and the
+  evidence engine does not invent one.
+
+### Still not done in Phase 6
+
+- **No real model output has been through this code.** The frames in the tests
+  are synthetic. The first real take needs the web key (Phase 5 blocker).
+- **The alternatives themselves are not generated here.** Which single-unit edits
+  of which class are legal at a place comes from the reference dataset's join and
+  the calibration's class list; this module takes them as input and refuses to
+  invent one.
+- **No learner has seen a finding.** Nothing in STE turns a ratio into advice yet
+  (Phase 9), and no rule is `validated` (Phase 10).
 
 ## Full run output
 
@@ -645,5 +698,77 @@ ALL CHECKS PASSED
 
 ============================================================
 Phase 5 AI adapter tests: 41/41 passed
+ALL CHECKS PASSED
+```
+
+### `ctc.test.js`
+
+```
+
+1. the forward algorithm matches brute force
+  ✓ T=1, one label
+  ✓ T=1, empty sequence
+  ✓ T=2, one label: a·a + a·blank + blank·a
+  ✓ every exhaustive case agreed
+     (432 cases against brute force)
+  ✓ a label that never has probability is -Infinity
+  ✓ an empty take cannot hold a label
+  ✓ an empty take holds the empty sequence
+
+2. the ratio has the sign the documentation implies
+  ✓ when the alternative fits better the ratio is positive
+  ✓ and the best alternative is named
+  ✓ when the expectation fits better the ratio is negative
+  ✓ the best of several alternatives wins
+  ✓ the blank cannot be passed as a label
+  ✓ an impossible alternative yields no ratio
+  ✓ an impossible expectation gives null, not a fake number
+
+3. fusion follows the calibration, never a default weight
+  ✓ fusion with a = 0.6
+  ✓ no weight, no fusion
+  ✓ no fusion block at all
+  ✓ a missing head ratio gives null
+  ✓ the clip is applied
+  ✓ and on the negative side
+
+4. a decision carries its status, not just a number
+  ✓ above the threshold
+  ✓ the margin is the distance to the threshold
+  ✓ below the threshold
+  ✓ an unverified class is never "measured"
+  ✓ and it says why
+  ✓ an off class is not compared at all
+  ✓ without a threshold nothing is exceeded
+
+5. the evidence engine measures places and refuses the rest
+  ✓ validate
+  ✓ the calibration is summarised honestly
+  ✓ a ratio was measured
+  ✓ the threshold came from the calibration
+  ✓ the status came with it
+  ✓ the fusion weight came from the calibration
+  ✓ the class exceeded its threshold
+  ✓ but it is not a measured verdict
+  ✓ the place is recorded
+  ✓ the source is the model
+  ✓ no time span is invented
+  ✓ the requested threshold set is used
+  ✓ an unfinished take is refused
+  ✓ an unknown class is refused
+  ✓ no expected sequence is refused
+  ✓ no alternative is refused
+  ✓ only one fused head is refused
+  ✓ a class without a threshold is not compared
+  ✓ so nothing is exceeded
+  ✓ and the measurement is still reported
+
+6. the engine cannot make an accusation on its own
+  ✓ measured evidence without a time span is still refused
+  ✓ with a span the core accepts it
+  ✓ but the rule is still unverified
+
+============================================================
+Phase 6 CTC/evidence tests: 50/50 passed
 ALL CHECKS PASSED
 ```

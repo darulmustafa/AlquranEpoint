@@ -72,7 +72,7 @@ load('modules/timing-engine.js');
 load('modules/evaluation-engine.js');
 load('modules/feedback-engine.js');
 const W = sandbox.window;
-ok('STE core loaded', !!W.STE && W.STE.version === '0.3.0');
+ok('STE core loaded', !!W.STE && W.STE.version === '0.4.0');
 ok('reference data loaded', W.STE_REFERENCE && W.STE_REFERENCE.surahs.length === 114);
 ok('rule registry loaded', W.STE_TAJWEED_RULES && W.STE_TAJWEED_RULES.rules.length === 18);
 ok('every module factory present',
@@ -105,7 +105,7 @@ console.log('\n1. engine initialisation and metadata');
 {
   const { engine } = makeEngine();
   ok('create() returns an engine', !!engine && typeof engine.startSession === 'function');
-  eq('version', engine.version, '0.3.0');
+  eq('version', engine.version, '0.4.0');
   const st = engine.status();
   eq('phase is 3 (text analysis added, audio still absent)', st.phase, 3);
   ok('status admits there is no audio analysis', st.audio.analysis === false && st.audio.aiModel === false);

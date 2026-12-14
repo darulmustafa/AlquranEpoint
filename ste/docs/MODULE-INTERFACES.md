@@ -274,6 +274,40 @@ tokens carry `firstMs`/`peakMs`/`lastMs` in milliseconds; `decoded.settled` is a
 The result contract a Phase 5 adapter must return is documented at the top of
 the file: tokens, words, unitSpans, headStatus, evidence — and **no verdict**.
 
+## modules/ctc-forward.js — `STECtc` (Phase 6, pure functions)
+
+| Function | Behaviour |
+|---|---|
+| `logSumExp(values)` | stable log-sum-exp |
+| `logProb(frames, sequence, opts?)` | the CTC forward algorithm; `-Infinity` when impossible; **throws** when the sequence contains the blank |
+| `logLikelihoodRatio(frames, expected, alternatives, opts?)` | `{ expected, best, bestSequence, llr }`; `llr = log P(best alt) − log P(expected)` |
+| `fuse(llrMain, llrEarly, fusion)` | `clip(a·main + (1−a)·early)`; `null` without a weight |
+| `decide(fused, threshold, status)` | `{ exceeds, margin, measured, status, reason }`; `off` is never compared, `unverified` is never `measured` |
+
+Verified against brute force: `ste/test/ctc.test.js` enumerates every alignment
+for small cases and requires agreement to 1e-9.
+
+## modules/evidence-engine.js — `STEEvidenceEngine`
+
+`create({ ctc, calibration?, reference?, makeError? })`
+
+| Method | Returns |
+|---|---|
+| `measurePlace(input)` | one evidence item, or `{ skipped: reason }` |
+| `thresholdFor(context, class, set?)` | `{ threshold, status, context, class, set }` or `null` |
+| `fusionFor(context)` | `{ a, clip }` or `null` |
+| `classesFor(context)` | the classes the calibration describes |
+| `summary()` | model id, token hash, threshold sets, per-class status |
+| `setCalibration(cal)` / `setReference(ref)` | attach after load |
+
+`measurePlace` input: `{ surah, ayah, wordIndex, unitIndex, class, expected,
+alternatives, heads: { log_probs, inter1_log_probs }, finished, thresholdSet?,
+fromMs?, toMs? }`.
+
+It refuses: an unfinished take, an unknown class, no expected sequence, no
+described alternative, a missing fused head, and it returns `null` thresholds
+rather than defaults. It **never** creates an observation.
+
 ## modules/timing-engine.js — `STETimingEngine`
 
 `describe()` → the measurement contract (unit = the take's median short-vowel

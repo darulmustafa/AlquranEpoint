@@ -109,8 +109,8 @@
 </head>
 <body>
 
-<h1>Salamot Tajweed Engine — Phase 5</h1>
-<p class="sub">টেস্ট পেজ • v0.3.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+<h1>Salamot Tajweed Engine — Phase 6</h1>
+<p class="sub">টেস্ট পেজ • v0.4.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -316,6 +316,8 @@
 <script src="modules/tajweed-rules.js"></script>
 <script src="modules/audio-dsp.js"></script>
 <script src="modules/audio-engine.js"></script>
+<script src="modules/ctc-forward.js"></script>
+<script src="modules/evidence-engine.js"></script>
 <script src="modules/ai-adapter.js"></script>
 <script src="modules/timing-engine.js"></script>
 <script src="modules/evaluation-engine.js"></script>
@@ -392,6 +394,11 @@
   engine.registerModule(rules);
   engine.registerModule(audio);
   engine.registerModule(ai);
+  var evidence = null;
+  if (window.STEEvidenceEngine && window.STECtc) {
+    evidence = window.STEEvidenceEngine.create({ ctc: window.STECtc });
+    engine.registerModule(evidence);
+  }
   engine.registerModule(timing);
   engine.registerModule(evaluation);
   engine.registerModule(feedback);
@@ -401,7 +408,7 @@
   $('loadBadge').className = 'badge b-ok';
   $('stName').textContent = engine.name;
   $('stVersion').textContent = engine.version;
-  $('stPhase').textContent = '5 — টেক্সট, তাজবিদ-সাইট, মাইক ক্যাপচার ও মডেল সিম (বিশ্লেষণ এখনো নেই)';
+  $('stPhase').textContent = '6 — টেক্সট, সাইট, মাইক, মডেল সিম ও CTC গণিত (আসল রায় এখনো নেই)';
 
   var refSum = ref.summary();
   $('stRef').textContent = refSum.surahCount + ' সূরা • ' + refSum.ayahCount + ' আয়াত • ' +
@@ -423,6 +430,7 @@
         'tajweed-rules': rules,
         'audio-engine': audio,
         'ai-adapter': ai,
+        'evidence-engine': evidence,
         'timing-engine': timing,
         'evaluation-engine': evaluation,
         'feedback-engine': feedback

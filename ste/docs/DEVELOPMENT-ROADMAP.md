@@ -106,12 +106,24 @@ Verified SDK facts live in `docs/SDK-FACTS.md` (read 2026-12-14). Among them:
 `decoded.settled` is a count, and gemination is `off` while qalqalah is
 `experimental` in this release.
 
-## Phase 6 — Arabic phoneme analysis
+## Phase 6 — Arabic phoneme analysis ◐ ARITHMETIC DONE, REAL OUTPUT NOT SEEN
 
-- Map model tokens (38-token vocabulary) onto the Phase 2 reference units.
-- Implement the CTC forward log-probability comparison the docs describe, using
-  **the calibration's own fusion weights and thresholds**.
-- Start with `strict` thresholds (fewest false flags).
+- `ctc-forward.js`: the forward algorithm, verified against brute force on 108
+  small cases (every alignment enumerated and collapsed), not against remembered
+  numbers. Also the fusion step and the threshold comparison.
+- `evidence-engine.js`: expected vs each single-unit alternative on both fused
+  heads, fused with the calibration's own weight `a`, clipped, compared with the
+  calibration's threshold for that context and class — and the class's **status**
+  travels with the number.
+- It refuses: an unfinished take, an unknown class, a missing alternative, a
+  missing head, a fusion with no weight, a threshold that is not in the file.
+- Measured evidence with no time span is still refused by the core's evidence
+  policy; the engine never invents a span.
+
+**What is missing is the input, not the maths:** which alternatives are legal at
+a place comes from the reference dataset's join, and real `log_probs` frames come
+from the model — which needs the web key. Until then every frame in the tests is
+synthetic, and the docs say so.
 
 ## Phase 7 — Timing analysis
 
@@ -156,7 +168,8 @@ Phase 2  ◐  all 77 448 words of the Quran + letter segmentation; phoneme ids N
 Phase 3  ◐  11 of 18 rules have text sites (92 145 sites); 7 rules not detected
 Phase 4  ✅  capture + resample + gate, 56 checks; not yet tried on a phone
 Phase 5  ◐  adapter written and tested against a fake; blocked on a web key
-Phase 6+ ✗  no phoneme comparison, no evidence from audio
+Phase 6  ◐  CTC forward + fusion + thresholds, brute-force verified; no real frames yet
+Phase 7+ ✗  no timing measurement, no score, no expert validation
 ```
 
 ## Current blockers, stated plainly
@@ -165,5 +178,6 @@ Phase 6+ ✗  no phoneme comparison, no evidence from audio
 |---|---|---|
 | phonemised reference aligned to the 38-token vocabulary | needs a licensed source; the printed words are not enough | Phase 2 remainder / 6 |
 | Quran Lab web key for the Pages origin | project owner (account) | Phase 5 — the only thing between the adapter and real output |
+| **real `log_probs` frames** | the same web key as Phase 5 | Phase 6 verification |
 | expert review of scoring | a human tajweed teacher | Phase 8 |
 | false-alarm measurements | recordings of correct recitation | Phase 10 |
