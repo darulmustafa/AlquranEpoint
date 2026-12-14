@@ -111,7 +111,7 @@
 
 <h1>Salamot Tajweed Engine — Phase 7</h1>
 <p class="sub">টেস্ট পেজ • v0.5.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
-<p class="sub" id="pageBuild">build: 20261214.5 — পুরনো ক্যাশ থাকলে Ctrl+Shift+R (hard refresh) করুন</p>
+<p class="sub" id="pageBuild">build: 20261214.6 — পুরনো ক্যাশ থাকলে Ctrl+Shift+R (hard refresh) করুন</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -279,6 +279,34 @@
   </div>
 </div>
 
+<!-- ============ evidence from the take's own heads (Phase 6) ============ -->
+<div class="card">
+  <h2>প্রমাণ — মডেল যা শুনল বনাম আয়াতের প্রত্যাশা (Phase 6) <span class="badge b-warn" id="evBadge">নমুনা ক্লিপ চালান</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    পুরো take-এর হেড (<code>session.finish()</code> থেকে, চাঙ্কের হেড নয় — প্রান্তিক পুরো take-এর
+    উপরেই ফিট করা) আর <code>model.reference</code>-এর প্রত্যাশিত একক মিলিয়ে প্রতিটি সাইটে CTC
+    forward-এর log-likelihood ratio মাপা হয় — ঠিক যেমন docs-এর “The steps” বলেছে।
+    প্রান্তিক, ওজন <code>a</code>, clip আর <code>inter1</code>-এর প্রস্তুতি সবই
+    <b>মডেলের ক্যালিব্রেশন থেকে রানটাইমে</b> পড়া; কোথাও কপি করা নয়।
+    শুধু <code>validated</code> শ্রেণিই ফ্ল্যাগ হতে পারে (ডিফল্ট <code>strict</code> সেট)।
+  </p>
+  <dl style="margin:0 0 8px">
+    <dt>টেকের হেড</dt><dd id="evHeads" style="font-size:.85em">—</dd>
+    <dt>ফ্রেম</dt><dd id="evFrames">—</dd>
+    <dt>সেট</dt><dd id="evSet">—</dd>
+    <dt>সাইট</dt><dd id="evSites">—</dd>
+    <dt>ফ্ল্যাগ</dt><dd id="evFlags">—</dd>
+  </dl>
+  <pre id="evOut">—</pre>
+  <div class="absent">
+    <span>🧪</span>
+    <div><b>এটি রায় নয়, স্কোরও নয়।</b> এখানে কেবল মাপা হয় মডেলের শোনা আর আয়াতের প্রত্যাশা
+      কোথায় কত ন্যাট আলাদা, আর ক্যালিব্রেশনের প্রান্তিকের তুলনায় তা কী বলে। কোনো
+      <code>possible_issue</code> observation তৈরি হয় না (এবং এই take-এ অডিও সময়ও নেই)।
+      স্বয়ংক্রিয় ফলাফল ভুল হতে পারে; এটি যোগ্য শিক্ষকের বিকল্প নয়।</div>
+  </div>
+</div>
+
 <!-- ============ timing from the model's own take ============ -->
 <div class="card">
   <h2>মাদ্দের সময় (Phase 7) <span class="badge b-warn" id="tmBadge">নমুনা ক্লিপ চালান</span></h2>
@@ -347,24 +375,24 @@
   স্বয়ংক্রিয় পরীক্ষা: <code>node ste/test/core.test.js</code> — ফলাফল <code>ste/docs/TEST-REPORT.md</code>।
 </p>
 
-<script src="ste-core.js?v=20261214.5"></script>
-<script src="data/ste-reference.js?v=20261214.5"></script>
-<script src="data/ste-tajweed-rules.js?v=20261214.5"></script>
-<script src="data/ste-words.js?v=20261214.5"></script>
-<script src="data/ste-words-index.js?v=20261214.5"></script>
-<script src="modules/arabic-text.js?v=20261214.5"></script>
-<script src="modules/rule-sites.js?v=20261214.5"></script>
-<script src="modules/ayah-store.js?v=20261214.5"></script>
-<script src="modules/quran-reference.js?v=20261214.5"></script>
-<script src="modules/tajweed-rules.js?v=20261214.5"></script>
-<script src="modules/audio-dsp.js?v=20261214.5"></script>
-<script src="modules/audio-engine.js?v=20261214.5"></script>
-<script src="modules/ctc-forward.js?v=20261214.5"></script>
-<script src="modules/evidence-engine.js?v=20261214.5"></script>
-<script src="modules/ai-adapter.js?v=20261214.5"></script>
-<script src="modules/timing-engine.js?v=20261214.5"></script>
-<script src="modules/evaluation-engine.js?v=20261214.5"></script>
-<script src="modules/feedback-engine.js?v=20261214.5"></script>
+<script src="ste-core.js?v=20261214.6"></script>
+<script src="data/ste-reference.js?v=20261214.6"></script>
+<script src="data/ste-tajweed-rules.js?v=20261214.6"></script>
+<script src="data/ste-words.js?v=20261214.6"></script>
+<script src="data/ste-words-index.js?v=20261214.6"></script>
+<script src="modules/arabic-text.js?v=20261214.6"></script>
+<script src="modules/rule-sites.js?v=20261214.6"></script>
+<script src="modules/ayah-store.js?v=20261214.6"></script>
+<script src="modules/quran-reference.js?v=20261214.6"></script>
+<script src="modules/tajweed-rules.js?v=20261214.6"></script>
+<script src="modules/audio-dsp.js?v=20261214.6"></script>
+<script src="modules/audio-engine.js?v=20261214.6"></script>
+<script src="modules/ctc-forward.js?v=20261214.6"></script>
+<script src="modules/evidence-engine.js?v=20261214.6"></script>
+<script src="modules/ai-adapter.js?v=20261214.6"></script>
+<script src="modules/timing-engine.js?v=20261214.6"></script>
+<script src="modules/evaluation-engine.js?v=20261214.6"></script>
+<script src="modules/feedback-engine.js?v=20261214.6"></script>
 <script>
 (function () {
   'use strict';
@@ -1084,7 +1112,7 @@
         var e11 = r[1].ok ? r[1].value : null;
         return {
           // which page code answered: a cached old module would say an older build
-          build: '20261214.5',
+          build: '20261214.6',
           adapterApi: Object.keys(adapter).sort(),
           status: st,
           // the model object's own properties and its prototype's functions
@@ -1181,7 +1209,12 @@
         log('info', 'মডেল নমুনা: ' + chunks + ' চাঙ্ক');
         // Hand the take to the timing card, which then says whether the model
         // gave it enough to measure anything at all.
-        try { timingFromTake(summary.tokens); } catch (e) { /* a measurement must never break a take */ }
+        try { timingFromTake(summary.tokens, adapter); } catch (e) { /* a measurement must never break a take */ }
+        // ... and to the evidence card, which measures the whole take's heads
+        // against the ayah's expected units. Never a verdict.
+        try { evidenceFromTake(summary.headsTake, recited, adapter); } catch (e) {
+          evidenceFailed((e && (e.code || e.message)) || String(e));
+        }
       }).catch(function (err) {
         $('btnAiSample').disabled = false;
         var detail = (err.code ? err.code + ' — ' : '') + (err.message || String(err));
@@ -1196,9 +1229,13 @@
   /* The timing card. It measures the take that just ended, and it says plainly
      when the model gave no times — which is what the live model did on
      2026-12-14, so this card is the honest answer to "why is there no time". */
-  function timingFromTake(tokens) {
+  function timingFromTake(tokens, liveAdapter) {
     // The model's own numbers, never ours: unit, minimum short vowels, and the
     // 2|4 / 4|6 cuts for the preset it names.
+    // (`adapter` lives inside the panel's closure; before this parameter was
+    // passed here, the unqualified name threw a ReferenceError that the caller's
+    // try/catch swallowed — so this card never ran at all.)
+    var adapter = liveAdapter || null;
     var madd = adapter && adapter.maddCalibration ? adapter.maddCalibration() : null;
     var engine = window.STETimingEngine.create(
       madd && madd.minShortVowels ? { minShortVowels: madd.minShortVowels } : {});
@@ -1252,6 +1289,167 @@
       '\n\nকাট: ' + (cmp.cutSource === 'calibration' ? 'মডেলের ক্যালিব্রেশন থেকে' : 'STE-র নিজস্ব') +
       '\nকোনো রায় নেই — শুধু মাপ।';
     log('info', 'timing: ' + cmp.counts.length + ' স্প্যান মাপা হয়েছে');
+  }
+
+  /* The evidence card (Phase 6). It takes the WHOLE TAKE's heads — from
+     session.finish(), never the heads of a chunk while the take runs (the
+     thresholds were fitted on whole takes) — the ayah's expected units from
+     model.reference, and the calibration read from the loaded model, and
+     measures each site exactly as sdk.quranlab.ai/docs/engine "The steps"
+     describes. Nothing is copied from docs: thresholds, weights, clip and the
+     inter1 preparation all come from the calibration at runtime. A class whose
+     status is not `validated` is measured and shown as measured, but not
+     flagged unless the learner opted in. No observation, no verdict, no score. */
+  function evidenceFailed(msg) {
+    $('evBadge').textContent = 'মাপা যায়নি';
+    $('evBadge').className = 'badge b-bad';
+    $('evOut').textContent = 'মাপা যায়নি: ' + msg;
+  }
+
+  function evidenceFromTake(take, recited, liveAdapter) {
+    var adapter = liveAdapter || null;
+    var badge = $('evBadge');
+    var outEl = $('evOut');
+    badge.textContent = 'মাপা হচ্ছে…';
+    badge.className = 'badge b-warn';
+    $('evHeads').textContent = '—';
+    $('evFrames').textContent = '—';
+    $('evSites').textContent = '—';
+    $('evFlags').textContent = '—';
+    $('evSet').textContent = '—';
+    outEl.textContent = '—';
+
+    if (!evidence || typeof evidence.measureSites !== 'function') {
+      evidenceFailed('evidence-engine বা ctc-forward লোড হয়নি');
+      return;
+    }
+    if (!adapter) {
+      evidenceFailed('adapter নেই');
+      return;
+    }
+    if (!take || !take.present || !take.heads) {
+      evidenceFailed((take && take.reason) ||
+        'এই take-এ হেড পাওয়া যায়নি');
+      return;
+    }
+    var h = take.heads;
+    var lp = h.log_probs, i1 = h.inter1_log_probs;
+    if (!lp || !i1 || !lp.values || !i1.values) {
+      evidenceFailed('লগ-প্রবাবিলিটি হেড নেই');
+      return;
+    }
+    var names = [];
+    ['log_probs', 'inter1_log_probs', 'timing_log_probs', 'attr_qalqalah', 'gem']
+      .forEach(function (n) { if (h[n]) names.push(n + '(' + h[n].frames + '×' + h[n].classes + ', ' + h[n].frameMs + 'ms)'); });
+    $('evHeads').textContent = names.join(', ') || '—';
+    $('evFrames').textContent = lp.frames + ' × ' + lp.classes + ' (log_probs), ' +
+      i1.frames + ' × ' + i1.classes + ' (inter1)';
+
+    var info = adapter.tokenInfo ? adapter.tokenInfo() : null;
+    var cal = adapter.calibrationJson ? adapter.calibrationJson() : null;
+    if (!cal) {
+      evidenceFailed('ক্যালিব্রেশন নেই — কোনো প্রান্তিক ছাড়া কিছুই মাপা যায় না');
+      return;
+    }
+    var status = adapter.status ? adapter.status() : null;
+    var context = status && status.context ? status.context : null;
+
+    Promise.resolve(adapter.reference(recited.surah, recited.ayah)).then(function (ref) {
+      if (!ref || !ref.units) {
+        evidenceFailed('আয়াত ' + recited.surah + ':' + recited.ayah +
+          '-এর প্রত্যাশিত একক পাওয়া যায়নি (রেফারেন্স ডাউনলোড হয়নি?)');
+        return;
+      }
+      // Say every number the model itself gave, then measure.
+      var ctx = evidence.contextBlock ? evidence.contextBlock(context, cal) : null;
+      var setName = 'strict';
+      if (!ctx) {
+        evidenceFailed('ক্যালিব্রেশনে কনটেক্সট ' + JSON.stringify(context) + ' নেই');
+        return;
+      }
+      $('evSet').textContent = 'strict (ডিফল্ট) • কনটেক্সট ' + ctx.name;
+
+      var res = evidence.measureSites({
+        reference: ref,
+        heads: { log_probs: lp.values, inter1_log_probs: i1.values },
+        frames: lp.frames,
+        classes: lp.classes,
+        blank: info && typeof info.blank === 'number' ? info.blank : undefined,
+        wordBar: info && typeof info.wordBar === 'number' ? info.wordBar : undefined,
+        vocab: adapter.tokenNames ? adapter.tokenNames() : null,
+        calibration: cal,
+        context: context,
+        thresholdSet: setName,
+        optIn: [],
+        finished: true
+      });
+      if (!res || res.skipped) {
+        evidenceFailed((res && res.skipped) || 'মাপা যায়নি');
+        return;
+      }
+      $('evFrames').textContent = res.frames + ' ফ্রেম × ' + res.vocab + ' ক্লাস (৪০ ms), পথের একক ' +
+        res.path.length + 'টি';
+      $('evSites').textContent = res.siteCount + 'টি সাইট (প্রতিটি ব্যঞ্জন হরফ)';
+      $('evFlags').textContent = res.mustFlag.length + 'টি ফ্ল্যাগ (strict, validated)';
+
+      var lines = [];
+      lines.push('কনটেক্সট ' + res.context + ' • সেট ' + res.thresholdSet +
+        ' • পথের দৈর্ঘ্য ' + res.path.length + ' একক');
+      lines.push('LL(log_probs, P) = ' + res.llLogProbs + ' nats • LL(inter1, P) = ' + res.llInter1 + ' nats');
+      lines.push('inter1 প্রস্তুতি: ' + (res.inter1Note || '—'));
+      var st = res.statuses || {};
+      lines.push('শ্রেণির অবস্থা: ' + Object.keys(st).map(function (k) {
+        return k + '=' + st[k];
+      }).join(', '));
+      lines.push('');
+      res.sites.forEach(function (site) {
+        var head = 'সাইট ' + site.i + ' (শব্দ ' + site.word + ') [' + site.units.join(',') + ']';
+        var flagged = site.classes.filter(function (c) { return c.flagged; });
+        var top = site.classes.slice().sort(function (a, b) {
+          return (b.fused === null ? -1e9 : b.fused) - (a.fused === null ? -1e9 : a.fused);
+        })[0] || null;
+        var shown = flagged.length ? flagged : (top && top.fused !== null && top.fused > 0 ? [top] : []);
+        shown.forEach(function (c) {
+          lines.push(head + ': ' + c.class + ' → ' + c.label +
+            '  llr_A=' + c.llr_log_probs + ' llr_B=' + c.llr_inter1 + ' fused=' + c.fused +
+            ' প্রান্তিক=' + c.threshold + ' (' + c.status + ')' +
+            (c.flagged ? '  ⚑ ফ্ল্যাগ' : '  ফ্ল্যাগ নয়'));
+        });
+        if (!shown.length) {
+          lines.push(head + ': কোনো ফ্ল্যাগ নেই' +
+            (top && top.fused !== null ? ' (সর্বোচ্চ fused ' + top.fused + ' — ঋণাত্মক)' : ''));
+        }
+        // A class that exceeded its threshold but may not show: say so, and why.
+        site.classes.forEach(function (c) {
+          if (c.flagged) return;
+          if (c.threshold !== null && c.fused !== null && c.fused > c.threshold) {
+            lines.push('    (' + c.class + ' ' + c.label + ' প্রান্তিক ছাড়িয়েছে (' + c.fused + ' > ' +
+              c.threshold + ') কিন্তু অবস্থা ' + c.status + ' — দেখানো হয়নি)');
+          }
+        });
+        if (!shown.length && !site.classes.length) lines.push(head + ': কোনো শ্রেণি মাপা যায়নি');
+      });
+      lines.push('');
+      if (res.mustFlag.length) {
+        var byClass = {};
+        res.mustFlag.forEach(function (f) { byClass[f[1]] = (byClass[f[1]] || 0) + 1; });
+        lines.push('ফ্ল্যাগ (strict): ' + Object.keys(byClass).map(function (k) {
+          return k + ' ×' + byClass[k];
+        }).join(', '));
+      } else {
+        lines.push('strict সেটে কোনো সাইটের ফ্ল্যাগ নেই।');
+      }
+      lines.push('এটি মাপ, রায় নয়: মডেল যা শুনল আর আয়াতের প্রত্যাশা যেখানে আলাদা, তা কত ন্যাটে আলাদা —');
+      lines.push('প্রান্তিক ও অবস্থা মডেলের ক্যালিব্রেশন থেকেই পড়া। কোনো স্কোর নেই, কোনো observation তৈরি হয়নি।');
+      outEl.textContent = lines.join('\n');
+      badge.textContent = res.mustFlag.length ? 'মাপা হয়েছে — ফ্ল্যাগ আছে' : 'মাপা হয়েছে — ফ্ল্যাগ নেই';
+      badge.className = res.mustFlag.length ? 'badge b-warn' : 'badge b-ok';
+      log('info', 'evidence: ' + res.siteCount + ' সাইট, ' + res.mustFlag.length + ' ফ্ল্যাগ (strict)');
+      // No observation is created: the evidence policy needs an audio time span
+      // and this take carried no token times, so the measurement stays here.
+    }).catch(function (err) {
+      evidenceFailed((err && (err.code || err.message)) || String(err));
+    });
   }
 
   /* ---- deliberate failures, to show the guards work ---- */

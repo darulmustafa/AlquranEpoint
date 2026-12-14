@@ -586,10 +586,19 @@ function load() {
       const localTags = [...pageHtml.matchAll(/<script src="([^"]+)"/g)]
         .map((m) => m[1]).filter((src) => !/^https?:/.test(src));
       ok('every local script on the test page is cache-busted',
-        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.5$/.test(src)),
+        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.6$/.test(src)),
         localTags.length + ' tags');
       ok('and the probe says which build answered',
-        pageHtml.indexOf("build: '20261214.5'") > -1);
+        pageHtml.indexOf("build: '20261214.6'") > -1);
+      ok('the evidence card exists on the page',
+        pageHtml.indexOf('id="evOut"') > -1 && pageHtml.indexOf('function evidenceFromTake(') > -1);
+      /* timingFromTake lived outside the panel closure and named `adapter`,
+         which was only defined inside it: every call threw a ReferenceError
+         that the caller's try/catch swallowed, so the timing card never ran.
+         The adapter must be passed in as a parameter. */
+      ok('the timing card receives the adapter instead of reaching for an out-of-scope name',
+        pageHtml.indexOf('function timingFromTake(tokens, liveAdapter)') > -1 &&
+        pageHtml.indexOf('timingFromTake(summary.tokens, adapter)') > -1);
       ok('and the probe awaits the reference before describing it',
         pageHtml.indexOf('Promise.all([') > -1 &&
         pageHtml.indexOf('describe(adapter.expectedUnits(1, 1))') === -1);
@@ -791,6 +800,151 @@ function load() {
     const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
     ok('no take silently falls back to the microphone',
       src.indexOf('getUserMedia') === -1);
+  }
+
+  console.log('\n5g. the take the evidence engine reads: five heads, finish(), the model\'s vocabulary');
+  {
+    /* The live 4.x loader (sdk4/loader/model.js makeTokens, read 2026-12-14)
+       gives model.tokens as an OBJECT { count, blank, wordBar, name(id),
+       id(name) }, not an array. The 3.x test double uses an array. Both must
+       be read; an earlier version only understood the array. */
+    const vocabNames = ['', '|', '\u0628', 'a', 'i', 'u'];
+    const objectTokens = {
+      count: vocabNames.length, blank: 0, wordBar: 1,
+      name: (id) => vocabNames[id] === undefined ? null : vocabNames[id],
+      id: (name) => vocabNames.indexOf(name)
+    };
+    const T = 18, V = 6;
+    function headsArray(fill) {
+      const a = new Float32Array(T * V);
+      for (let i = 0; i < a.length; i++) a[i] = fill + (i % V) * 0.01;
+      return a;
+    }
+    const lpValues = headsArray(-2), i1Values = headsArray(-3);
+    class LiveHeads {
+      constructor(a, n40) {
+        this._a = a; this._n40 = n40;
+        this._spec = new Map([
+          ['log_probs', { name: 'log_probs', kind: 'ctc', frameMs: 40, classes: 38 }],
+          ['inter1_log_probs', { name: 'inter1_log_probs', kind: 'ctc', frameMs: 40, classes: 38 }],
+          ['timing_log_probs', { name: 'timing_log_probs', kind: 'ctc', frameMs: 20, classes: 38 }],
+          ['attr_qalqalah', { name: 'attr_qalqalah', kind: 'attribute', frameMs: 20, classes: 3 }],
+          ['gem', { name: 'gem', kind: 'attribute', frameMs: 20, classes: 2 }],
+          ['conf', { name: 'conf', kind: 'attribute', frameMs: 20, classes: 1 }]
+        ]);
+      }
+      get names() { return [...this._spec.keys()].filter((n) => this._a[n]); }
+      get(name) {
+        const s = this._spec.get(name);
+        if (!s) throw new Error('unknown head');
+        const values = this._a[name];
+        if (!values) return null;
+        return { name, kind: s.kind, frameMs: s.frameMs,
+          frames: s.frameMs === 40 ? T : 2 * T, classes: s.classes, values };
+      }
+    }
+    let listenSeen = null;
+    let finishCalls = 0;
+    const takeHeads = new LiveHeads({
+      log_probs: lpValues, inter1_log_probs: i1Values,
+      timing_log_probs: new Float32Array(2 * T * 38), attr_qalqalah: new Float32Array(2 * T * 3),
+      gem: new Float32Array(2 * T * 2), conf: new Float32Array(2 * T)
+    }, T);
+    const liveCal = { format: 'quranlab.tajweed-calibration/1', json: { model_id: 'v4.0', classes: [], contexts: {} } };
+    const withModel = (session) => MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create: () => Promise.resolve({
+            model: () => Promise.resolve({
+              id: 'v4.0', version: '4.1.0', defaultContext: 'c16_l64',
+              tokens: objectTokens, calibration: liveCal, sampleClips: ['clip-live'],
+              reference: makeLiveReference(),
+              listen(params) { listenSeen = params; return Promise.resolve(session); }
+            })
+          })
+        }
+      },
+      key: 'k'
+    });
+
+    const adapter = withModel({
+      finish() { finishCalls++; return Promise.resolve(takeHeads); },
+      chunks: { [Symbol.asyncIterator]() { return this; },
+        next: () => Promise.resolve({ done: true }) }
+    });
+    const info = await adapter.load();
+    eq('an object vocabulary is counted by its own count', info.tokens, 6);
+    eq('and its blank and word bar are read from the model, not assumed',
+      [info.tokenInfo.shape, info.tokenInfo.blank, info.tokenInfo.wordBar], ['object', 0, 1]);
+    eq('the take context is the model\'s own default', info.context, 'c16_l64');
+    eq('the token names come through .name(id)', adapter.tokenNames(), ['', '|', '\u0628', 'a', 'i', 'u']);
+    eq('the calibration json is the wrapper\'s own .json', adapter.calibrationJson().model_id, 'v4.0');
+
+    const summary = await adapter.listen({ from: 'clip-live', recited: { surah: 1, ayah: 1, ayahEnd: 1 } });
+    eq('the five heads (and conf) are asked for in the session options',
+      listenSeen.heads, ['log_probs', 'inter1_log_probs', 'timing_log_probs', 'attr_qalqalah', 'gem', 'conf']);
+    eq('the CPU engine is named explicitly for the live check', listenSeen.backend, 'cpu');
+    eq('a clip plays at fast pace unless told otherwise', listenSeen.pace, 'fast');
+    eq('finish() is called once, after the take ended', finishCalls, 1);
+    eq('the take reports the heads the feedback engine reads',
+      summary.headsTake.present, true);
+    const got = summary.headsTake.heads;
+    eq('the whole take\'s log_probs values are the model\'s own array (not a copy or a guess)',
+      got.log_probs.values, lpValues);
+    eq('with its shape from the head object',
+      [got.log_probs.kind, got.log_probs.frameMs, got.log_probs.frames, got.log_probs.classes],
+      ['ctc', 40, T, 38]);
+    eq('inter1_log_probs is there too', got.inter1_log_probs.values, i1Values);
+    eq('timing, qalqalah and gem are the take\'s own',
+      ['timing_log_probs', 'attr_qalqalah', 'gem'].map((n) => !!got[n]), [true, true, true]);
+    eq('conf is asked for (the decoded layer reads it) but is not one of the five measured heads',
+      [listenSeen.heads.indexOf('conf') > -1, got.conf], [true, null]);
+    ok('the take heads are exposed for the page to measure',
+      adapter.takeHeads() && adapter.takeHeads().present === true);
+    eq('and no measurement error is recorded', adapter.takeHeadsError(), null);
+
+    // a take whose session has no finish(): said as such, never faked
+    const noFinish = withModel({
+      chunks: { [Symbol.asyncIterator]() { return this; },
+        next: () => Promise.resolve({ done: true }) }
+    });
+    await noFinish.load();
+    const s2 = await noFinish.listen({});
+    eq('a session without finish() is reported, not faked', s2.headsTake.present, false);
+    ok('and the reason says finish()', /finish\(\)/.test(s2.headsTake.reason));
+    eq('a rejected finish() is caught and named',
+      (await (async () => {
+        const rej = withModel({
+          finish: () => Promise.reject(Object.assign(new Error('nope'), { code: 'engine_failed' })),
+          chunks: { [Symbol.asyncIterator]() { return this; },
+            next: () => Promise.resolve({ done: true }) }
+        });
+        await rej.load();
+        const s3 = await rej.listen({});
+        return [s3.headsTake.present, rej.takeHeadsError()];
+      })()), [false, 'engine_failed']);
+
+    // the page's evidence card needs both fused heads or says so
+    const noHeads = await (async () => {
+      const a = withModel({
+        finish: () => Promise.resolve({ names: ['conf'], get: (n) => n === 'conf'
+          ? { frameMs: 20, frames: 2, classes: 1, values: new Float32Array(2) } : null }),
+        chunks: { [Symbol.asyncIterator]() { return this; },
+          next: () => Promise.resolve({ done: true }) }
+      });
+      await a.load();
+      const s4 = await a.listen({});
+      return s4.headsTake;
+    })();
+    eq('a take without the fused heads measures nothing', noHeads.present, false);
+    ok('and the reason names what the take did have', /conf/.test(noHeads.reason));
+
+    // the adapter source still carries no threshold from the live calibration
+    const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
+    ok('no live threshold is baked into the adapter (-0.4281)', src.indexOf('-0.4281') === -1);
+    ok('no live weight is baked in (0.8 default comes from the calibration)', src.indexOf('cons_sub: 0.5') === -1);
+    const evSrc = fs.readFileSync(path.join(STE, 'modules/evidence-engine.js'), 'utf8');
+    ok('no live threshold is baked into the evidence engine', evSrc.indexOf('-0.4281') === -1 && evSrc.indexOf('2.0384') === -1);
   }
 
   console.log('\n6. the madd numbers come from the calibration, as data');

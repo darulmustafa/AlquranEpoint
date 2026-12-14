@@ -95,9 +95,10 @@ A session computes `log_probs`, `inter1_log_probs`, `timing_log_probs`, `gem`,
 
 ## The vocabulary
 
-`model.tokens` — **38 tokens**: blank, word boundary, the 28 consonants, the
-ikhfa nasal, the short vowels a/i/u, the long vowels aa/ii/uu, and one token for
-foreign sounds.
+`model.tokens` — **38 tokens**: blank (id 0), word boundary (id 1), the 28 consonants
+(ids 2–29), the ikhfa nasal (30), the short vowels a/i/u (31–33), the long vowels
+/aa/ii/uu (34–36), and one token for foreign sounds (37). It is an **object** in 4.x
+(`{ count, blank, wordBar, name(id), id(name) }`), not an array — see "The vocabulary" below.
 
 ## The calibration (read it, never copy it)
 
@@ -124,15 +125,97 @@ For **this release** (V4, model card): gemination is `off`, qalqalah is
 thresholds**. Phone recordings and children's voices are the weakest case. Lāzim
 lengthening has too few calibration sites; muttasil is the weakest class.
 
-## The reference
+## The reference (observed on the live model, 2026-12-14)
 
-`model.reference` — a lookup of the expected units per ayah. It is **not** part
-of the first download; it is fetched once. Its ids are `model.tokens` ids. The
-underlying dataset is `quran-tajweed-phonetics` (6,236 ayahs, 522,475 phones)
-made by `quran-g2p`; each phone carries the rulings that produced it. A ruling id
-resolves through the dataset's `rulings.jsonl` to its name and classical
-citation, and `rule_citations.jsonl` puts that citation on a printed page with a
-link.
+`model.reference` is a lookup over `quran-tajweed-phonetics`, and **its live shape
+is none of the shapes the docs suggest**. Read from the SDK's source
+(`github.com/Quran-Lab/tajweedformer-web`: `sdk4/loader/model.js`, `web/api/heads.js`,
+`web/api/session.js`) and confirmed by live probe runs on the Pages build:
+
+| Fact | Observed |
+|---|---|
+| own keys | `isDownloaded`, `fetch`, `units`, `words`, `crossAyah`, `names` |
+| delivery | **not** in the first download; call `await reference.fetch()` once, then `isDownloaded` is `true` |
+| `units(surah, ayah)` | **async**; resolves `{ units: number[], words: number[], wordCount }` — `words[i]` is the **word index** of `units[i]`, not a word; ids are `model.tokens` ids |
+| refusals | **rejects** `invalid_argument` for `surah ∉ 1..114`, a non-positive ayah, or an ayah the surah lacks (`surah N has no ayah M`); rejects `reference_missing` before `fetch()` |
+| `words(surah, ayah)` | **async**; `TajweedReferenceWord[]` — each `{ index, offset, units, flags[], madd[], forms[], stoppableAfter }` |
+| `crossAyah(surah, ayah)` | **async**; a boolean (whether the ayah's forms cross the boundary) |
+| `names()` | **async**; the wajh names |
+| rule ids | not in the lookup: a ruling id resolves through the dataset's `rulings.jsonl`; the table holds units and words only |
+| verified row | Al-Fatihah 1:1 → 24 units / 4 words, ids `[3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,11,31,7,35,25]`, `|` (id 1) at 5, 10, 18 — byte-for-byte the docs' worked example; Al-Baqarah 2:255 → 319 units / 50 words; surah 115 → `invalid_argument` |
+
+## The heads a chunk carries (live SDK 4.x)
+
+`chunk.heads` is **not a plain object** — it is a `TajweedHeads` class instance:
+
+- `Object.keys(chunk.heads)` → `_a, _n40, _names, _o, _model, _spec` (private fields only; no head name).
+- `chunk.heads.names` → the head names the take computed, in model order
+  (`log_probs, inter1_log_probs, timing_log_probs, gem, attr_qalqalah, conf` for defaults).
+- `chunk.heads.get(name)` → `{ name, kind: 'ctc'|'attribute', frameMs: 40|20, frames, classes, values: Float32Array }`
+  — `values` is `frames × classes` row-major; `null` when the take did not compute that head; throws `invalid` for an unknown name.
+- `chunk.heads.greedy(name)` → per-token `{ id, firstMs, peakMs, lastMs }`; `chunk.heads.decoded()` → the decoded layer.
+- **Whole-take heads** come from `await session.finish()` (the same `TajweedHeads` over the joined arrays);
+  the docs say to read the calibrated check from `finish()`, **never** from single chunks' heads.
+
+`chunk.decoded` is an enumerable lazy getter over the take-so-far store: `text`, `tokens`, `words`, `frames`,
+`settled` (a **count** of settled leading tokens), `isFinal`.
+
+## The vocabulary (live SDK 4.x)
+
+`model.tokens` is an **object** in the 4.x loader (`makeTokens`):
+`{ count, blank, wordBar, name(id) → string|null, id(name) → number|null }`, count 38; `blank = 0`,
+`wordBar = 1`. The 3.x docs describe an array of names — the adapter reads both shapes; an earlier
+adapter only understood the array and reported `null`.
+
+## The calibration's real nesting (read from the live `model.calibration`, 2026-12-14)
+
+`model.calibration` is a wrapper `{ format, sha256, text, json, contexts[], classes[], presets[] }`;
+the thresholds are in `.json`:
+
+```
+json.format                  "quranlab.tajweed-calibration/1"
+json.model_id                "v4.0"
+json.classes                 ["vowel_sub","vowel_del","vowel_ins","short_to_long",
+                              "long_to_short","cons_sub","cons_del","insertion"]
+json.contexts.<ctx>.fusion   { heads: ["log_probs","inter1_log_probs"],
+                               a: { cons_sub: 0.5, cons_del: 0.5, default: 0.8 },
+                               inter1_prep: "'|' (id 1) merged into blank (logaddexp), then -inf",
+                               clip: [-30, 30] }
+json.contexts.<ctx>.sites.<class> { status: "validated"|"experimental"|"unverified"|"off",
+                               thresholds: { strict, balanced, sensitive, very_sensitive } (nats on the fused value),
+                               evidence: { … fit/test read … } }
+json.contexts.<ctx>.madd, .qalqalah, .gemination, .word, .ghunna, .tafkheem
+```
+
+The fusion weight is `a.<class>`, else `a.default`. The clip is applied **after** fusing,
+never to each head before. `madd`, `qalqalah` and `gemination` carry their own `status`
+and thresholds (`qalqalah.tau` / `preset_tau`, `gemination.tau`, `madd.cuts` / `preset_cuts`).
+
+## The calibrated check (sdk.quranlab.ai/docs/engine, "The steps", read 2026-12-14)
+
+1. path P = expected units **without** the word bars, with the word of each unit;
+2. head A = `log_probs` as is; head B = `inter1_log_probs` with the word bar merged into blank
+   (`logaddexp`), then `-inf` — as `fusion.inter1_prep` says;
+3. full-sequence CTC forward log-likelihood on each head (whole take, after `finish()`);
+4. a **site** starts at each consonant unit (ids 2–29); its window is that consonant plus the
+   following vowel (ids 31–36) when one follows, else the consonant alone;
+5. alternatives per window position in order: every substitution by another id in the same
+   group ascending (consonants+ikhfa nasal 2–30; vowels 31–36), the deletion of that unit,
+   then — for a consonant/nasal with no vowel after it in the window — the insertion right
+   after it of each vowel 31–36 ascending;
+6. classes: same vowel, other length → `short_to_long` / `long_to_short`; other vowel-for-vowel
+   → `vowel_sub`; other substitution → `cons_sub`; deleted vowel → `vowel_del`; other deletion
+   → `cons_del`; insertion → `vowel_ins`; `insertion` never arises from this list;
+7. `llr_A = LL(A,S) − LL(A,P)`, `llr_B` the same on B; `fused = a·llr_A + (1−a)·llr_B`;
+   non-finite → `−30`; then clip to `fusion.clip`;
+8. per site and class keep the alternative with the largest fused value (ties: first in step 5's order);
+9. flag a class at a site when its status lets it show **and** `fused > thresholds.<set>`
+   (strictly); the site's class is the flagged class with the largest fused value
+   (ties: the calibration's `classes` order); default set `strict`; only `validated` may show
+   unless the learner opted in; `off` never shows.
+
+Steps 10–14 (spans on `timing_log_probs`, lengthening, qalqalah, gemination, per-word readout)
+need the dataset join (`quran-tajweed-phonetics`) and are **not** implemented in STE.
 
 ## What the SDK does NOT do
 

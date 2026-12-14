@@ -5,15 +5,15 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 126 + 50 + 61 + 44 = 572 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 153 + 112 + 61 + 44 = 661 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **126** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
-| `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
+| `node ste/test/ai.test.js` | **153** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ctc.test.js` | **112** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
 
@@ -1061,7 +1061,7 @@ reference does not have, and — critically — that an async lookup is a thenab
 until awaited and that the raw value recorded afterwards is the array.
 
 **Suites after this work:** ai 109, all others unchanged. Total
-**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
+**144 + 91 + 56 + 153 + 112 + 61 + 44 = 661**.
 
 **What is still not known:** the resolved units of a live 1:1 have NOT been
 observed yet — the probe must be re-run in the page. The docs' worked example
@@ -1089,7 +1089,7 @@ Three new checks in the ai suite guard this: all local script tags are
 cache-busted with the same stamp, the probe emits its build, and the probe
 awaits the reference before describing it (no synchronous
 `describe(adapter.expectedUnits(...))` left). ai 109 → 112; total
-**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
+**144 + 91 + 56 + 153 + 112 + 61 + 44 = 661**.
 
 **Still unobserved:** the resolved live units for 1:1 (docs say 24 ids
 `[3,32,13,25,32,1,24,...,25]`). The next probe run must first show
@@ -1131,7 +1131,7 @@ rest; build stamp moved to `20261214.4`.
 New checks (ai 112 → 119): the live `{units, words, wordCount}` shape, numeric
 ids through `unitIds`, `invalid_argument` for surah 115 and for an ayah the
 surah lacks (named refusal, with the SDK's words), a rejected `words()` as
-`null`. Total **144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
+`null`. Total **144 + 91 + 56 + 153 + 112 + 61 + 44 = 661**.
 
 **Still unobserved:** the resolved live units for 1:1. The probe must now
 return `build: "20261214.4"`, `units1_1.source: "object.units"`, and
@@ -1176,7 +1176,7 @@ all six documented heads are evidenced in order; an unknown head on the
 instance is dropped; the emitted value is the shape with Float32Array and
 `frames*classes` length; no score/verdict/wrong; build stamp 20261214.5 on all
 local scripts and in the probe. Total
-**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
+**144 + 91 + 56 + 153 + 112 + 61 + 44 = 661**.
 
 **What is still not done.**
 - No number has been computed from a head yet. Reading `heads.get('log_probs').values`
@@ -1189,3 +1189,90 @@ local scripts and in the probe. Total
   the heads a chunk actually computed.
 - A live re-run is needed to see the new head reading on real chunks and to
   confirm `heads.names` contents.
+
+## The sixth look: the take's real heads measured — the first numbers from the model
+
+**The heads arrived.** The live run on build 20261214.5 (sample clip, ayah 1:1, 18
+chunks) printed its head list through the fixed `headEntries()`:
+`log_probs, inter1_log_probs, timing_log_probs, gem, attr_qalqalah, conf`. That is
+the whole documented default set, from a `TajweedHeads` instance read through
+`.names`/`.get(name)` — the thing that had read as `{}` for five rounds. The
+adapter now also asks the session for the five heads the feedback engine reads
+(`log_probs, inter1_log_probs, timing_log_probs, attr_qalqalah, gem`, plus `conf`
+for the decoded layer), names `backend: 'cpu'` (the documented live-check engine;
+accelerators differ by tenths of a nat) and `pace: 'fast'` for a clip.
+
+**The whole take, not a chunk.** The docs are explicit: the thresholds were fitted
+on whole takes, so the check reads `await session.finish()` — never the heads of a
+chunk while the take runs. The adapter now calls `finish()` after the take ends,
+keeps the five heads' own Float32Arrays and shapes (not copies, not interpolated)
+on `takeHeads()`, and exposes the calibration's raw `.json`, the model's token
+ids (`blank`, `wordBar`) and its context (`defaultContext`) so the evidence engine
+reads nothing from source.
+
+**The maths, per the docs' "The steps".** `ste/modules/ctc-forward.js` gained
+`forwardBackward()` (the forward and backward tables of one sequence on one head)
+and `altLogProb()` (the exact likelihood of one window alternative, joining the
+unchanged prefix, a short forward over the changed window and the unchanged
+suffix's backward). Checked against the full forward on **2,640** window
+alternatives across sequences with repeated labels, insertions in the middle,
+deletions at both ends and the empty base: worst difference under 1e-8 nats.
+`ste/modules/evidence-engine.js` was rewritten to implement steps 1–9 exactly:
+
+- the path drops the word bar and keeps each unit's word;
+- a site starts at each consonant (2–29); its window is consonant + following
+  vowel (31–36) when one follows, else the consonant alone;
+- the alternatives in the documented order (substitutions same-group ascending,
+  deletion, then vowel insertions for a bare consonant/nasal), and their classes;
+- head A is `log_probs` as is; head B is `inter1_log_probs` with the word bar
+  folded into blank (`logaddexp`) then `-inf` — read from `fusion.inter1_prep`,
+  and **refused** if the string is one it does not recognise; a calibration
+  without `fusion.clip` is refused (the repo's own fixture lacks it; the live one
+  has `[-30, 30]`);
+- `fused = a·llr_A + (1−a)·llr_B`, non-finite → −30, clipped after fusing;
+- `a` is `fusion.a.<class>` else `fusion.a.default` — from the calibration;
+- the flag test is **strictly greater** than `contexts.<ctx>.sites.<class>.thresholds.<set>`;
+  the default set is `strict`; only `validated` shows by default, `experimental` /
+  `unverified` only on opt-in, `off` never;
+- every threshold, weight, clip, status and class order is read from the wrapper's
+  `.json` at runtime; two tests assert the live numbers (−0.4281, 2.0384, …) appear
+  nowhere in the source.
+
+**What is shown.** A new card on `ste/ste-test.html` (build 20261214.6) prints, per
+site: the class, the alternative the model heard (named with `model.tokens`), the
+ratio on each head, the fused value, the threshold and the status — flagged only
+where the documented rule flags. It says explicitly that this is a measurement, not
+a verdict; no `possible_issue` observation is created (the take carries no token
+times, so the core's evidence policy would refuse one anyway), and nothing feeds
+the score.
+
+**A bug the new card exposed.** `timingFromTake()` referenced `adapter`, which
+only exists inside the model panel's closure; the call site's `try/catch` swallowed
+the ReferenceError, so the timing card had never run. It now takes the adapter as a
+parameter, as does `evidenceFromTake()`.
+
+**End-to-end on the page's own code.** A jsdom run of the real `ste-test.html`
+with a fake live SDK (object vocabulary, `TajweedHeads` from `finish()`, the
+fixture calibration plus the live `clip`/`inter1_prep`) loads the model, runs the
+sample, hits `listen` with the five heads + `conf`, `backend: 'cpu'`, `pace: 'fast'`,
+and produces the evidence card: 12 sites, exactly one flag (`vowel_sub` at the one
+vowel changed to 31, fused ≈ +11.98 nats against threshold 1.5), 0 window errors.
+
+**Still not implemented — and said so by the module itself** (`notImplemented`):
+steps 10–14 (spans on `timing_log_probs`, lengthening, qalqalah, gemination, the
+per-word readout) need the dataset join (`quran-tajweed-phonetics`) for each long
+vowel's class/counts and each geminate letter, which the `model.reference` lookup
+does not carry. The page therefore measures only the two-head site check. No real
+recitation has been scored or flagged yet: the next live sample run will be the
+first time the measurement is computed from the model's actual whole-take heads.
+
+| Suite | Before | Now |
+|---|---|---|
+| core | 144 | 144 |
+| reference | 91 | 91 |
+| audio | 56 | 56 |
+| ai | 126 | **153** (+27: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
+| ctc | 50 | **112** (+62: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
+| timing | 61 | 61 |
+| feedback | 44 | 44 |
+| **total** | 572 | **661** |

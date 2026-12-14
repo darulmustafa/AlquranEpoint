@@ -47,6 +47,18 @@
     'attr_qalqalah', 'attr_ghunna', 'attr_tafkheem', 'conf'
   ];
 
+  /* The heads the documented feedback engine reads, asked for in the session
+     options (sdk.quranlab.ai/docs/engine, read 2026-12-14: "Ask for these five
+     in the session options (`heads`)"). log_probs and inter1_log_probs are the
+     fused pair, timing_log_probs is lengthening, attr_qalqalah and gem are
+     qalqalah and shadda. */
+  var TAKE_HEADS = [
+    'log_probs', 'inter1_log_probs', 'timing_log_probs', 'attr_qalqalah', 'gem'
+  ];
+  /* `conf` is not one of the engine's five, but the decoded layer uses it for
+     each token's confidence, so a take keeps it when the model computes it. */
+  var TAKE_HEADS_ASKED = TAKE_HEADS.concat(['conf']);
+
   /* `TajweedClient.create` is async in the documented quickstart
      (`const client = await QuranLab.TajweedClient.create({key})`), so the
      adapter awaits it rather than assuming a plain object. */
@@ -236,17 +248,117 @@
       return JSON.parse(JSON.stringify(cal));
     }
 
+    function tokenCount() {
+      if (!model || !model.tokens) return null;
+      if (Array.isArray(model.tokens)) return model.tokens.length;
+      if (typeof model.tokens.count === 'number') return model.tokens.count;
+      return null;
+    }
+
+    /* What the vocabulary object itself says: its size and which ids are blank
+       and the word bar. The 40 ms CTC heads are over these ids; the evidence
+       engine needs the two special ones, never assumed when the model says. */
+    function tokenInfo() {
+      if (!model || !model.tokens) return null;
+      var t = model.tokens;
+      if (Array.isArray(t)) {
+        return { shape: 'array', count: t.length,
+          blank: typeof t.indexOf === 'function' ? (t.indexOf('') > -1 ? t.indexOf('') : null) : null,
+          wordBar: typeof t.indexOf === 'function' ? (t.indexOf('|') > -1 ? t.indexOf('|') : null) : null };
+      }
+      return {
+        shape: 'object',
+        count: typeof t.count === 'number' ? t.count : null,
+        blank: typeof t.blank === 'number' ? t.blank : null,
+        wordBar: typeof t.wordBar === 'number' ? t.wordBar : null
+      };
+    }
+
+    /* The token names by id, when the vocabulary can give them: an array as it
+       is, an object through .name(id). Used only to label an alternative. */
+    function tokenNames() {
+      if (!model || !model.tokens) return null;
+      var t = model.tokens;
+      if (Array.isArray(t)) return t.slice();
+      if (typeof t.name === 'function' && typeof t.count === 'number') {
+        var out = [];
+        for (var i = 0; i < t.count; i++) {
+          var n = t.name(i);
+          out.push(typeof n === 'string' ? n : String(i));
+        }
+        return out;
+      }
+      return null;
+    }
+
+    /* The calibration as the model holds it: the raw JSON object (the live
+       wrapper's `.json`), never a copy of a number into this file. */
+    function calibrationJson() {
+      if (!model || !model.calibration) return null;
+      var cal = model.calibration;
+      if (cal.json && typeof cal.json === 'object') return cal.json;
+      return cal;
+    }
+
+    /* One head of a whole take, read from a TajweedHeads instance through
+       .get(name), or from a plain object map. Returns the values themselves
+       (a Float32Array of frames × classes, row-major) with its shape, or null.
+       Nothing is interpolated: a head that is not there is null. */
+    function takeHeadOf(heads, name) {
+      if (!heads || typeof heads !== 'object') return null;
+      var h = null;
+      if (typeof heads.get === 'function') {
+        try { h = heads.get(name); } catch (e) { h = null; }
+      } else if (heads[name] && typeof heads[name] === 'object') {
+        h = heads[name];
+      }
+      if (!h || typeof h !== 'object') return null;
+      var values = h.values;
+      if (!values || typeof values.length !== 'number') {
+        // a 3.x plain head { log_probs: ... } cannot be read as frames here
+        return null;
+      }
+      return {
+        name: name,
+        kind: h.kind === undefined ? null : h.kind,
+        frameMs: typeof h.frameMs === 'number' ? h.frameMs : null,
+        frames: typeof h.frames === 'number' ? h.frames : null,
+        classes: typeof h.classes === 'number' ? h.classes : null,
+        values: values
+      };
+    }
+
+    /* The whole take's heads (from session.finish()), only the ones the
+       feedback engine reads. Stored on the adapter so the page that ran the
+       take can measure it without rebuilding a copy of the model's output. */
+    var lastTakeHeads = null;
+    var lastTakeHeadsError = null;
+    function readTakeHeads(heads) {
+      var out = {};
+      var any = false;
+      for (var i = 0; i < TAKE_HEADS.length; i++) {
+        var n = TAKE_HEADS[i];
+        var h = takeHeadOf(heads, n);
+        out[n] = h;
+        if (h && (n === 'log_probs' || n === 'inter1_log_probs')) any = true;
+      }
+      return { present: any, heads: out };
+    }
+
     function statusSummary() {
       return {
         id: 'quran-lab/tajweedformer-v4',
         loaded: ready,
         calibration: calibrationOf(),
-        // model.tokens is the token VOCABULARY: an array of names, one per id.
-        // It was read with Object.keys(), which turns that array into a list of
-        // index strings — so a real 5-token vocabulary reported 5, and a real
-        // larger one would have reported 5, 6, 7 … of nothing. A live model on
-        // 2026-12-14 is the only reason this was found.
-        tokens: model && Array.isArray(model.tokens) ? model.tokens.length : null,
+        // model.tokens is the token VOCABULARY. In the 3.x docs it is an array
+        // of names; in the live 4.x loader (sdk4/loader/model.js, read
+        // 2026-12-14, makeTokens) it is an object { count, blank, wordBar,
+        // name(id), id(name) }. Both are read here — an array as its length, an
+        // object as its `count`; anything else is null, never a guess.
+        tokens: tokenCount(),
+        tokenInfo: tokenInfo(),
+        // The context this model runs a take in unless told otherwise.
+        context: model && typeof model.defaultContext === 'string' ? model.defaultContext : null,
         // model.reference is a lookup (surah+ayah → unit ids); it is NOT part of
         // the first download and must be fetched once by the app.
         hasReference: !!(model && model.reference),
@@ -742,6 +854,38 @@
      *   endedAt, recited}>}  tokens/phones are the whole take, so a caller can
      *   measure timing without re-reading the model's output
      */
+    function finishTakeHeads(session) {
+      lastTakeHeads = null;
+      lastTakeHeadsError = null;
+      if (!session || typeof session.finish !== 'function') {
+        lastTakeHeadsError = 'the SDK session has no finish()';
+        return Promise.resolve({ present: false, reason: lastTakeHeadsError });
+      }
+      return Promise.resolve()
+        .then(function () { return session.finish(); })
+        .then(function (heads) {
+          if (!heads) {
+            lastTakeHeadsError = 'session.finish() returned nothing';
+            return { present: false, reason: lastTakeHeadsError };
+          }
+          lastTakeHeads = readTakeHeads(heads);
+          if (!lastTakeHeads.present) {
+            // The 4.x session's finish() gives the take's TajweedHeads. If the
+            // two fused heads are not in it, say what the take's keys were.
+            var names = [];
+            try { names = heads.names || Object.keys(heads); } catch (e) { names = []; }
+            lastTakeHeadsError = 'the take carries no log_probs/inter1_log_probs; it has: ' +
+              (Array.isArray(names) ? names.join(', ') : '?');
+            return { present: false, reason: lastTakeHeadsError };
+          }
+          return { present: true, heads: lastTakeHeads.heads };
+        })
+        .catch(function (err) {
+          lastTakeHeadsError = (err && (err.code || err.message)) || String(err);
+          return { present: false, reason: lastTakeHeadsError };
+        });
+    }
+
     function listen(opts) {
       opts = opts || {};
       if (!ready) {
@@ -751,11 +895,24 @@
       var params = {};
       if (typeof opts.endOnSilenceMs === 'number') params.endOnSilenceMs = opts.endOnSilenceMs;
       if (opts.stream) params.stream = opts.stream;
+      /* The documented feedback engine asks for its five heads in the session
+         options and reads the whole take from session.finish() — never the
+         heads of single chunks while the take runs (sdk.quranlab.ai/docs/engine,
+         read 2026-12-14). Ask for them here; a caller may override. */
+      params.heads = Array.isArray(opts.heads) ? opts.heads.slice() : TAKE_HEADS_ASKED.slice();
+      /* The live check runs on the CPU engine: the accelerators differ by
+         tenths of a nat per frame (docs/engine, "Prove it: the vectors"). */
+      params.backend = opts.backend || 'cpu';
       /* A clip instead of the microphone. Documented: model.listen({ from:
          model.sampleClips[0] }). Without this the "sample clip" button opened
          the microphone — the opposite of what a machine with no microphone
          needs, and a live run on 2026-12-14 is what proved it. */
-      if (typeof opts.from !== 'undefined' && opts.from !== null) params.from = opts.from;
+      if (typeof opts.from !== 'undefined' && opts.from !== null) {
+        params.from = opts.from;
+        // A clip plays at the wall clock's pace unless told otherwise; the
+        // page's sample run wants the answer now, not in six seconds.
+        params.pace = opts.pace || 'fast';
+      }
 
       /* STE knows which ayah the learner chose, so it must TELL the SDK at the end
          of the take (Rules, "Recited ayahs: one search per take"). Building a
@@ -794,19 +951,26 @@
             return pull().then(function (r) {
               if (r.done) {
                 var rep = report();
-                return {
-                  chunks: count, lastText: lastText, endedBy: 'stream_end',
-                  /* What the take produced, in full. A page that wants to measure
-                     timing needs the token times, and it must not build a second
-                     copy of the model's output to get them. */
-                  tokens: allTokens,
-                  phones: allPhones,
-                  startedAt: startedAt,
-                  endedAt: Date.now(),
-                  recited: recited ? { surah: recited.surah, ayah: recited.ayah,
-                    ayahEnd: recited.ayahEnd, reported: rep.reported,
-                    reason: rep.reason || null } : null
-                };
+                /* The whole take's heads. The take has ended (stream end, or
+                   the SDK's own silence/source end), so finish() returns the
+                   take's Heads without asking for more audio. A session with no
+                   finish() is reported as such — never faked. */
+                return finishTakeHeads(session).then(function (taken) {
+                  return {
+                    chunks: count, lastText: lastText, endedBy: 'stream_end',
+                    /* What the take produced, in full. A page that wants to measure
+                       timing needs the token times, and it must not build a second
+                       copy of the model's output to get them. */
+                    tokens: allTokens,
+                    phones: allPhones,
+                    startedAt: startedAt,
+                    endedAt: Date.now(),
+                    recited: recited ? { surah: recited.surah, ayah: recited.ayah,
+                      ayahEnd: recited.ayahEnd, reported: rep.reported,
+                      reason: rep.reason || null } : null,
+                    headsTake: taken
+                  };
+                });
               }
               var result = chunkToResult(r.value);
               if (result) {
@@ -891,6 +1055,18 @@
       rawReferenceValue: rawReferenceValue,
       fetchReference: fetchReference,
       maddCalibration: maddCalibration,
+      // The model's own vocabulary (ids, names, blank, word bar) and context:
+      // the evidence engine reads the token ids from here, never from source.
+      tokenInfo: tokenInfo,
+      tokenNames: tokenNames,
+      tokenCount: tokenCount,
+      // The calibration as data (the live wrapper's `.json`), for the evidence
+      // engine's thresholds — read at runtime, never copied.
+      calibrationJson: calibrationJson,
+      // The whole-take heads from the last take's finish(): the five the
+      // feedback engine reads. A measurement input, never a score.
+      takeHeads: function () { return lastTakeHeads; },
+      takeHeadsError: function () { return lastTakeHeadsError; },
       status: function () {
         return {
           sdkPresent: !!QuranLab,
