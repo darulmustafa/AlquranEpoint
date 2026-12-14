@@ -1,0 +1,160 @@
+# STE — Architecture (Phase 1)
+
+Salamot Tajweed Engine, short **STE**, v0.1.0. A hybrid engine that will read a
+learner's recitation and explain it the way a tajweed teacher would. This
+document describes what exists **today**, not what is planned.
+
+---
+
+## 1. The one rule everything is built around
+
+> A wrong accusation against a correct reciter is worse than no feedback at all.
+
+Every design decision below follows from that sentence. Concretely:
+
+- The engine never computes a score. `score` is `null` and `scoreStatus` is
+  `not_available`, because no expert-reviewed scoring model exists.
+- A finding (`possible_issue`) is refused unless it carries *measured* evidence
+  with a rule, a place in the ayah, and a span of audio time.
+- A rule whose own status is `unverified` cannot produce a "likely" verdict, and
+  nothing can produce a "confirmed" verdict before Phase 8.
+- A model is allowed to report only what it heard. It may not return a score or
+  a verdict — the adapter rejects such a result by inspection.
+
+---
+
+## 2. Layers
+
+```
+  [ learner speaks ]
+          │
+          ▼
+  Audio Engine ........... NOT IMPLEMENTED (Phase 4)  · ste/modules/audio-engine.js
+          │
+          ▼
+  AI Model Adapter ....... NO MODEL ATTACHED (Phase 5) · ste/modules/ai-adapter.js
+          │                 seam + contract + refusals
+          ▼
+  Quran Reference ........ METADATA ONLY (Phase 2)     · ste/modules/quran-reference.js
+          │                 114 surahs · 6236 ayahs · validation
+          ▼
+  Tajweed Rules .......... REGISTRY ONLY (Phase 3)     · ste/modules/tajweed-rules.js
+          │                 17 rules · honest statuses
+          ▼
+  Timing Engine .......... STUB (Phase 7)              · ste/modules/timing-engine.js
+          │
+          ▼
+  Evaluation Engine ...... GROUPS, NEVER SCORES (Phase 8) · ste/modules/evaluation-engine.js
+          │
+          ▼
+  Feedback Engine ........ BENGALI TEXT + LIMITS (Phase 9) · ste/modules/feedback-engine.js
+          │
+          ▼
+  Core ................... SESSIONS · OBSERVATIONS · EVIDENCE · REPORTS · EVENTS
+                            ste/ste-core.js
+```
+
+The core is at the centre, not at the top: every module reports *into* it, and
+the core decides what may be kept. A module cannot write into a report directly.
+
+---
+
+## 3. Files
+
+| File | Phase | What it really does today |
+|---|---|---|
+| `ste/ste-core.js` | 1 | engine, modules, events, sessions, observation validation, reports |
+| `ste/data/ste-reference.js` | 2 | **generated** surah metadata + ayah counts (114 / 6236) |
+| `ste/data/ste-tajweed-rules.js` | 3 | 17 tajweed rules with honest validation status |
+| `ste/modules/quran-reference.js` | 2 | surah/ayah lookup and validation |
+| `ste/modules/tajweed-rules.js` | 3 | rule lookup, status, refusal to promote |
+| `ste/modules/audio-engine.js` | 4 | stub + microphone single-owner lock |
+| `ste/modules/ai-adapter.js` | 5 | adapter seam, result inspection, clean refusal |
+| `ste/modules/timing-engine.js` | 7 | stub + the measurement contract |
+| `ste/modules/evaluation-engine.js` | 8 | grouping and weak verdicts, no score |
+| `ste/modules/feedback-engine.js` | 9 | Bengali feedback that admits what is unverified |
+| `ste/ste-test.html` | 1 | separate test page, separate from the app |
+| `ste/test/core.test.js` | 1 | 134 automated checks, plain Node |
+
+The engine is dependency-free and works on `file://` (no fetch, no CORS, no
+build step) because `ste-test.html` loads it with plain `<script>` tags.
+
+---
+
+## 4. The evidence policy (the core's most important code)
+
+`addObservation()` accepts `possible_issue` only if **all** of these hold:
+
+1. `evidence` is a non-empty array;
+2. at least one item has `source` `ai_model` or `rule_engine` — *a human note is
+   not a measurement*, so manual evidence alone is refused;
+3. every item names a `ruleId`;
+4. every item names a place: `wordIndex` or `phonemeIndex`;
+5. every item carries `fromMs < toMs`;
+6. `confidence`, if present, is a real number in `[0, 1]`;
+7. the rule exists in the registry.
+
+Anything short of that is refused with a specific code
+(`insufficient_evidence`, `invalid_confidence`, …) rather than quietly
+downgraded. A silent downgrade would hide a caller's bug; a refusal tells the
+truth.
+
+---
+
+## 5. Status vocabulary
+
+Observations — `match` · `uncertain` · `possible_issue`.
+
+Sources — `ai_model` · `rule_engine` · `manual`.
+
+Rule validation (the same words Quran Lab uses, so the two cannot drift):
+
+| Status | Meaning | Used by STE when |
+|---|---|---|
+| `validated` | measured on held-out recordings; false-alarm rate known | a rule is promoted after Phase 8 — **not yet** |
+| `experimental` | usable signal, false-alarm rate not promised | after a rule is measured once — **not yet** |
+| `unverified` | plausible, never measured | **Phase 1: 15 of 17 rules** |
+| `off` | the model marks this check off | when the model's own calibration says so |
+| `not_supported` | nothing in the engine can measure it | **Phase 1: 2 of 17 rules** |
+
+Verdicts in a report — `note` · `unverified` · `likely` · `confirmed`.
+`confirmed` is **never** returned in Phase 1; the constant that would allow it
+(`CONFIRMED_ALLOWED`) is `false` and changing it is a reviewed Phase 8 action.
+
+---
+
+## 6. What is honestly missing
+
+| Missing | Why | Phase |
+|---|---|---|
+| audio capture, VAD, features | needs the model's input contract first | 4 |
+| the model itself | needs a web key for `darulmustafa.github.io` + 55.5 MB first download | 5 |
+| phoneme analysis | needs a phonemised reference (not in this repo yet) | 6 |
+| timing measurement | needs vowel segmentation | 7 |
+| scoring | needs expert review; a number without it is fiction | 8 |
+| any Arabic Quran text in STE | deliberately absent — text must come from a licensed source, not memory | 2 |
+
+`ste-test.html` shows each of these as a red-bordered notice, so nobody can
+mistake a green test page for a working recogniser.
+
+---
+
+## 7. The app boundary
+
+`index.html`, `js/app.js`, `css/style.css` and `quran/` are **unchanged** by this
+work. `ste/` shares no code with them. When Phase 11 integrates STE, the two
+microphone owners (the existing recitation tracker and STE) will be arbitrated by
+`audio-engine.js`'s single-owner lock — that is why the lock exists already.
+
+---
+
+## 8. Provenance
+
+- Ayah counts and surah metadata: `quran-meta@7.1.0` (MIT), Hafs 'an Asim,
+  reached through `js/quran-structure.js`; Kufic counting, 6236 ayahs.
+- Model head names, calibration statuses and the SDK surface:
+  `sdk.quranlab.ai/docs` (read 2026-12-14). Quoted in
+  `ste/modules/ai-adapter.js` and `ste/data/ste-tajweed-rules.js` with the date,
+  because these are documentation, not our own measurements.
+- Tajweed rule wording: ours, in Bengali and English. The rules themselves are
+  standard Hafs teaching; no Quran text was typed from memory.

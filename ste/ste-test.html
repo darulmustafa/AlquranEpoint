@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>STE টেস্ট পেজ — Salamot Tajweed Engine v0.1.0</title>
+<meta name="robots" content="noindex"/>
+<!--
+  ste-test.html — a SEPARATE page for Phase 1. It is not linked from the app's
+  navigation and it shares no code with index.html; the app is untouched.
+
+  Everything on this page is either a real check of the engine or DEMO data,
+  and the page labels which is which at all times. No microphone is opened and
+  no AI model is loaded: both are clearly marked as absent, on purpose.
+-->
+<style>
+  :root{
+    --bg:#f6f4ec; --card:#fffdf6; --ink:#12281c; --muted:#5d7268;
+    --gold:#a8821f; --ok:#1f7a45; --warn:#a8611f; --bad:#a83232;
+    --line:#d9d3c2; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  [data-theme="dark"]{
+    --bg:#0b1a12; --card:#132b1e; --ink:#f2f7ee; --muted:#9db5a7;
+    --gold:#c9a227; --ok:#34c07a; --warn:#e0a24a; --bad:#f27f7f; --line:#2c4a38;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'Noto Sans Bengali','Hind Siliguri',system-ui,sans-serif;
+    line-height:1.6; padding:16px 14px 60px;
+  }
+  h1{font-size:1.15rem; margin:0 0 2px}
+  .sub{color:var(--muted); font-size:.82rem; margin:0 0 14px}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:12px; margin:0 0 12px;
+  }
+  .card h2{font-size:.95rem; margin:0 0 8px; display:flex; gap:8px; align-items:center}
+  .badge{
+    font-size:.68rem; padding:2px 8px; border-radius:999px; font-weight:600;
+    border:1px solid currentColor;
+  }
+  .b-ok{color:var(--ok)} .b-warn{color:var(--warn)} .b-bad{color:var(--bad)}
+  .b-gold{color:var(--gold)}
+  dl{display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:0; font-size:.85rem}
+  dt{color:var(--muted)} dd{margin:0; font-weight:600}
+  .row{display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0}
+  button, select, input{
+    font:inherit; font-size:.85rem; padding:8px 12px; border-radius:9px;
+    border:1px solid var(--line); background:var(--card); color:inherit;
+  }
+  button{cursor:pointer; font-weight:600}
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--ok); color:#fff; border-color:transparent}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.45; cursor:not-allowed}
+  label{font-size:.8rem; color:var(--muted); display:block; margin:8px 0 3px}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:0 10px}
+  pre{
+    background:rgba(0,0,0,.05); border-radius:9px; padding:10px; overflow:auto;
+    font-family:var(--mono); font-size:.74rem; line-height:1.45; margin:8px 0 0;
+    max-height:320px; white-space:pre-wrap; word-break:break-word;
+  }
+  [data-theme="dark"] pre{background:rgba(255,255,255,.06)}
+  .log{font-family:var(--mono); font-size:.74rem; max-height:190px; overflow:auto}
+  .log div{padding:3px 0; border-bottom:1px dashed var(--line)}
+  .log .e{color:var(--bad)}
+  .demo-banner{
+    background:rgba(168,97,31,.12); border:1px solid var(--warn); color:var(--warn);
+    border-radius:10px; padding:8px 10px; font-size:.8rem; font-weight:600; margin:0 0 12px;
+  }
+  .absent{
+    display:flex; gap:8px; align-items:flex-start; font-size:.82rem;
+    border-left:3px solid var(--bad); padding:6px 0 6px 10px; margin:6px 0;
+  }
+  .absent b{color:var(--bad)}
+  table{width:100%; border-collapse:collapse; font-size:.79rem}
+  th,td{text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--muted); font-weight:600}
+  .status-pill{font-family:var(--mono); font-size:.7rem}
+  .ok-text{color:var(--ok)} .warn-text{color:var(--warn)} .bad-text{color:var(--bad)}
+  .foot{color:var(--muted); font-size:.75rem; margin-top:16px}
+  code{font-family:var(--mono); font-size:.78rem}
+</style>
+</head>
+<body>
+
+<h1>Salamot Tajweed Engine — Phase 1</h1>
+<p class="sub">টেস্ট পেজ • v0.1.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+
+<div class="demo-banner" id="demoBanner">
+  ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
+</div>
+
+<!-- ============ engine status ============ -->
+<div class="card">
+  <h2>ইঞ্জিনের অবস্থা <span class="badge b-ok" id="loadBadge">লোড হচ্ছে…</span></h2>
+  <dl>
+    <dt>নাম</dt><dd id="stName">—</dd>
+    <dt>ভার্সন</dt><dd id="stVersion">—</dd>
+    <dt>ফেজ</dt><dd id="stPhase">—</dd>
+    <dt>কুরআন রেফারেন্স</dt><dd id="stRef">—</dd>
+    <dt>মডিউল</dt><dd id="stModules">—</dd>
+  </dl>
+
+  <div class="absent">
+    <span>🎤</span>
+    <div><b>অডিও বিশ্লেষণ নেই।</b> এই ইঞ্জিন কোনো মাইক্রোফোন খোলে না এবং কোনো শব্দ বিশ্লেষণ করে না (Phase 4)।</div>
+  </div>
+  <div class="absent">
+    <span>🤖</span>
+    <div><b>AI মডেল যুক্ত হয়নি।</b> TajweedFormer V4-এর জন্য এই origin-এর web key এবং ~৫৫ MB ডাউনলোড দরকার — সেটি Phase 5-এর সিদ্ধান্ত (Phase 5)।</div>
+  </div>
+  <div class="absent">
+    <span>🔢</span>
+    <div><b>কোনো স্কোর নেই।</b> বিশেষজ্ঞ-যাচাই করা স্কোরিং মডেল নেই, তাই <code>score: null</code>।</div>
+  </div>
+</div>
+
+<!-- ============ modules ============ -->
+<div class="card">
+  <h2>মডিউল রেজিস্ট্রি</h2>
+  <table id="modTable">
+    <thead><tr><th>আইডি</th><th>ফেজ</th><th>অবস্থা</th><th>যা নেই</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="row">
+    <button id="btnDuplicate">ডুপ্লিকেট মডিউল পরীক্ষা</button>
+    <button id="btnBadModule">ত্রুটিপূর্ণ মডিউল পরীক্ষা</button>
+  </div>
+  <p class="sub" id="modMsg" style="margin:8px 0 0"></p>
+</div>
+
+<!-- ============ session ============ -->
+<div class="card">
+  <h2>সেশন</h2>
+  <div class="grid2">
+    <div>
+      <label for="inSurah">সূরা (১–১১৪)</label>
+      <input id="inSurah" type="number" min="1" max="114" value="36"/>
+    </div>
+    <div>
+      <label for="inAyah">আয়াত</label>
+      <input id="inAyah" type="number" min="1" value="1"/>
+    </div>
+  </div>
+  <p class="sub" id="placeHint" style="margin:6px 0 0">—</p>
+  <div class="row">
+    <button id="btnStart" class="primary">সেশন শুরু</button>
+    <button id="btnDemo">ডেমো Observation যোগ</button>
+    <button id="btnBadEvidence">প্রমাণহীন possible_issue</button>
+    <button id="btnFinish">সেশন শেষ</button>
+    <button id="btnReset" class="ghost">রিসেট</button>
+  </div>
+  <dl style="margin-top:10px">
+    <dt>সেশন আইডি</dt><dd id="sessId" class="status-pill">—</dd>
+    <dt>অবস্থা</dt><dd id="sessState">—</dd>
+    <dt>Observation</dt><dd id="sessObs">0</dd>
+  </dl>
+</div>
+
+<!-- ============ report ============ -->
+<div class="card">
+  <h2>রিপোর্ট (JSON)</h2>
+  <div class="row" style="margin:0 0 6px">
+    <button id="btnCopy" class="ghost">কপি</button>
+    <button id="btnDownload" class="ghost">ডাউনলোড</button>
+  </div>
+  <pre id="reportOut">— কোনো রিপোর্ট নেই —</pre>
+</div>
+
+<!-- ============ rules ============ -->
+<div class="card">
+  <h2>তাজবিদ নিয়ম <span class="badge b-warn" id="ruleBadge">—</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    Phase 1-এ কোনো নিয়ম <code>validated</code> নয় — ইঞ্জিন যাচাই করতে পারে না, তাই দাবিও করে না।
+  </p>
+  <table id="ruleTable">
+    <thead><tr><th>নিয়ম</th><th>শ্রেণি</th><th>যাচাই পদ্ধতি</th><th>অবস্থা</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<!-- ============ errors ============ -->
+<div class="card">
+  <h2>লগ ও ত্রুটি <span class="badge b-gold" id="logCount">0</span></h2>
+  <div class="log" id="log"></div>
+</div>
+
+<p class="foot">
+  স্বয়ংক্রিয় পরীক্ষা: <code>node ste/test/core.test.js</code> — ফলাফল <code>ste/docs/TEST-REPORT.md</code>।
+</p>
+
+<script src="ste-core.js"></script>
+<script src="data/ste-reference.js"></script>
+<script src="data/ste-tajweed-rules.js"></script>
+<script src="modules/quran-reference.js"></script>
+<script src="modules/tajweed-rules.js"></script>
+<script src="modules/audio-engine.js"></script>
+<script src="modules/ai-adapter.js"></script>
+<script src="modules/timing-engine.js"></script>
+<script src="modules/evaluation-engine.js"></script>
+<script src="modules/feedback-engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var logCount = 0;
+
+  function log(kind, text) {
+    logCount++;
+    $('logCount').textContent = String(logCount);
+    var d = document.createElement('div');
+    if (kind === 'error') d.className = 'e';
+    d.textContent = new Date().toLocaleTimeString('bn-BD') + '  ' + text;
+    $('log').prepend(d);
+  }
+
+  /* ---- boot ---- */
+  var STEReference = window.STE_REFERENCE;
+  var catalogue = window.STE.buildReferenceCatalogue({
+    surahs: STEReference.surahs.map(function (s) {
+      return { n: s.n, ar: s.ar, bn: s.bn, ayahs: s.ayahs, page: s.page, juz: s.juz };
+    }),
+    meta: { structure: STEReference.meta.upstream }
+  });
+
+  var engine = window.STE.create({ catalogue: catalogue });
+  var ref = window.STEQuranReference.create({
+    data: STEReference, makeError: window.STE.SteError
+  });
+  var rules = window.STEWajweedRules.create({
+    registry: window.STE_TAJWEED_RULES, makeError: window.STE.SteError
+  });
+  var audio = window.STEAudioEngine.create({ makeError: window.STE.SteError });
+  var ai = window.STEAiAdapter.create({ makeError: window.STE.SteError });
+  var timing = window.STETimingEngine.create({});
+  var evaluation = window.STEEvaluationEngine.create({
+    rulesModule: rules, makeError: window.STE.SteError
+  });
+  var feedback = window.STEFeedbackEngine.create({ rulesModule: rules });
+
+  engine.registerModule(ref);
+  engine.registerModule(rules);
+  engine.registerModule(audio);
+  engine.registerModule(ai);
+  engine.registerModule(timing);
+  engine.registerModule(evaluation);
+  engine.registerModule(feedback);
+
+  log('info', 'ইঞ্জিন লোড হয়েছে v' + engine.version);
+  $('loadBadge').textContent = 'তৈরি';
+  $('loadBadge').className = 'badge b-ok';
+  $('stName').textContent = engine.name;
+  $('stVersion').textContent = engine.version;
+  $('stPhase').textContent = '1 — কোর আর্কিটেকচার ও টেস্ট';
+
+  var refSum = ref.summary();
+  $('stRef').textContent = refSum.surahCount + ' সূরা • ' + refSum.ayahCount + ' আয়াত • ' +
+    refSum.counting + ' • ' + (refSum.textIncluded ? 'টেক্সট আছে' : 'শুধু মেটাডেটা');
+
+  function renderModules() {
+    var tb = $('modTable').querySelector('tbody');
+    tb.innerHTML = '';
+    var mods = engine.getModules();
+    $('stModules').textContent = mods.length + 'টি';
+    mods.forEach(function (m) {
+      var tr = document.createElement('tr');
+      var missing = (function () {
+        var live = m.id === 'tajweed-rules' || m.id === 'quran-reference';
+        if (m.id === 'quran-reference') return 'টেক্সট, শব্দ, ফোনিম';
+        if (m.id === 'tajweed-rules') return 'নিয়ম প্রয়োগ (অডিও ছাড়া)';
+        if (m.id === 'audio-engine') return 'ক্যাপচার, VAD, ফিচার';
+        if (m.id === 'ai-adapter') return 'মডেল ইনফারেন্স';
+        if (m.id === 'timing-engine') return 'সময় মাপা';
+        if (m.id === 'evaluation-engine') return 'স্কোর';
+        if (m.id === 'feedback-engine') return 'অডিও-ভিত্তিক পরামর্শ';
+        return live ? '' : '—';
+      })();
+      var cls = m.status === 'not_implemented' ? 'warn-text' : 'ok-text';
+      tr.innerHTML = '<td>' + m.id + '</td><td>' + (m.phase === null ? '—' : m.phase) +
+        '</td><td class="status-pill ' + cls + '">' + m.status + '</td><td>' + missing + '</td>';
+      tb.appendChild(tr);
+    });
+  }
+  renderModules();
+
+  /* ---- rule table ---- */
+  (function () {
+    var rulesList = window.STE_TAJWEED_RULES;
+    var tb = $('ruleTable').querySelector('tbody');
+    var counts = {};
+    rulesList.rules.forEach(function (r) {
+      counts[r.validation_status] = (counts[r.validation_status] || 0) + 1;
+      var tr = document.createElement('tr');
+      var cls = r.validation_status === 'not_supported' ? 'bad-text' : 'warn-text';
+      tr.innerHTML = '<td><b>' + r.rule_id + '</b><br><span class="sub">' + r.arabic_name + '</span></td>' +
+        '<td>' + r.category + '</td><td class="status-pill">' + r.validation_method + '</td>' +
+        '<td class="status-pill ' + cls + '">' + r.validation_status + '</td>';
+      tb.appendChild(tr);
+    });
+    $('ruleBadge').textContent = rulesList.rules.length + 'টি নিয়ম • ' +
+      (counts.validated || 0) + 'টি যাচাইকৃত';
+  })();
+
+  /* ---- place hint ---- */
+  function updatePlace() {
+    var s = parseInt($('inSurah').value, 10);
+    var a = parseInt($('inAyah').value, 10);
+    if (!ref.isValidSurah(s)) {
+      $('placeHint').textContent = 'সূরা ' + s + ' নেই (১–১১৪)।';
+      return;
+    }
+    var count = ref.getAyahCount(s);
+    if (!ref.isValidAyah(s, a)) {
+      $('placeHint').textContent = 'সূরা ' + s + '-এ ' + count + 'টি আয়াত; আয়াত ' + a + ' নেই।';
+      return;
+    }
+    var loc = ref.locate(s, a);
+    $('placeHint').textContent = loc.nameBengali + ' (' + loc.nameArabic + ') • ' +
+      count + ' আয়াত • পৃষ্ঠা ' + loc.page + ' • পারা ' + loc.juz;
+  }
+  $('inSurah').addEventListener('input', updatePlace);
+  $('inAyah').addEventListener('input', updatePlace);
+  updatePlace();
+
+  /* ---- session controls ---- */
+  function refreshSession() {
+    var s = engine.getActiveSession();
+    $('sessId').textContent = s ? s.id : '—';
+    $('sessState').textContent = s ? s.state : 'নেই';
+    $('sessObs').textContent = s ? String(s.observations.length) : '0';
+    $('btnStart').disabled = !!s && s.state === 'open';
+    $('btnFinish').disabled = !s || s.state !== 'open';
+    $('btnDemo').disabled = !s || s.state !== 'open';
+    $('btnBadEvidence').disabled = !s || s.state !== 'open';
+  }
+
+  $('btnStart').addEventListener('click', function () {
+    try {
+      var s = engine.startSession({
+        surah: parseInt($('inSurah').value, 10),
+        ayah: parseInt($('inAyah').value, 10),
+        demo: true
+      });
+      log('info', 'সেশন শুরু: ' + s.id + ' (ডেমো)');
+      refreshSession();
+    } catch (e) {
+      log('error', 'সেশন শুরু হয়নি: ' + e.code + ' — ' + e.message);
+    }
+  });
+
+  /* A DEMO observation: every field is invented, and it is marked as such. */
+  var demoSeq = 0;
+  $('btnDemo').addEventListener('click', function () {
+    var demos = [
+      { status: 'match', ruleId: 'harakat_length', wordIndex: 0, confidence: 0.9,
+        explanation: 'ডেমো: প্রত্যাশিত পাঠ পাওয়া গেছে (নমুনা)' },
+      { status: 'uncertain', ruleId: 'ghunnah_mushaddadah', wordIndex: 1, confidence: 0.4,
+        explanation: 'ডেমো: গুন্নাহর মাপ নিশ্চিত নয় (নমুনা)' },
+      { status: 'possible_issue', ruleId: 'madd_tabeei', wordIndex: 2, confidence: 0.72,
+        source: 'ai_model', explanation: 'ডেমো: মাদ্দ ২ হারকাতের কম শোনা গেছে (নমুনা)',
+        evidence: [{ source: 'ai_model', ruleId: 'madd_tabeei', wordIndex: 2,
+          fromMs: 1200, toMs: 1450, confidence: 0.72,
+          head: 'timing_log_probs', metric: 'duration_ratio', value: 0.84 }] }
+    ];
+    var d = demos[demoSeq % demos.length];
+    demoSeq++;
+    try {
+      var o = engine.addObservation(d);
+      log('info', 'ডেমো observation #' + (o.seq + 1) + ': ' + o.status + ' — ' + o.ruleId);
+      refreshSession();
+    } catch (e) {
+      log('error', 'গ্রহণ হয়নি: ' + e.code + ' — ' + e.message);
+    }
+  });
+
+  /* Proves the evidence policy: this MUST fail. */
+  $('btnBadEvidence').addEventListener('click', function () {
+    try {
+      engine.addObservation({ status: 'possible_issue', ruleId: 'madd_tabeei', wordIndex: 1 });
+      log('error', 'সমস্যা: প্রমাণ ছাড়া possible_issue গ্রহণ করা হয়েছে!');
+    } catch (e) {
+      log('info', 'প্রত্যাখ্যান (প্রত্যাশিত): ' + e.code + ' — ' + e.message);
+    }
+  });
+
+  $('btnFinish').addEventListener('click', function () {
+    try {
+      var s = engine.getActiveSession();
+      var obs = s ? s.observations : [];
+      var report = engine.finishSession();
+      var ev = evaluation.evaluate({ surah: report.session.surah, ayah: report.session.ayah,
+        ayahEnd: report.session.ayahEnd }, report.observations);
+      var fb = feedback.build(ev, report.session, report.observations);
+      report.evaluation = ev;
+      report.feedback = fb;
+      $('reportOut').textContent = JSON.stringify(report, null, 2);
+      log('info', 'সেশন শেষ। score: ' + JSON.stringify(report.score) + ' (' + report.scoreStatus + ')');
+      refreshSession();
+    } catch (e) {
+      log('error', 'শেষ করা যায়নি: ' + e.code + ' — ' + e.message);
+    }
+  });
+
+  $('btnReset').addEventListener('click', function () {
+    var id = engine.resetSession();
+    log('info', 'রিসেট: ' + (id || 'কোনো সেশন ছিল না'));
+    $('reportOut').textContent = '— কোনো রিপোর্ট নেই —';
+    refreshSession();
+  });
+
+  $('btnCopy').addEventListener('click', function () {
+    var text = $('reportOut').textContent;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(function () { log('info', 'রিপোর্ট কপি হয়েছে'); });
+    } else {
+      log('error', 'ক্লিপবোর্ড উপলব্ধ নয়');
+    }
+  });
+
+  $('btnDownload').addEventListener('click', function () {
+    var blob = new Blob([$('reportOut').textContent], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ste-session-report.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    log('info', 'রিপোর্ট ডাউনলোড হয়েছে');
+  });
+
+  /* ---- deliberate failures, to show the guards work ---- */
+  $('btnDuplicate').addEventListener('click', function () {
+    try {
+      engine.registerModule({ id: 'quran-reference' });
+      $('modMsg').textContent = 'সমস্যা: ডুপ্লিকেট গ্রহণ করা হয়েছে!';
+      $('modMsg').className = 'sub bad-text';
+    } catch (e) {
+      $('modMsg').textContent = 'প্রত্যাখ্যান (প্রত্যাশিত): ' + e.code;
+      $('modMsg').className = 'sub ok-text';
+      log('info', 'ডুপ্লিকেট মডিউল প্রত্যাখ্যাত: ' + e.code);
+    }
+  });
+
+  $('btnBadModule').addEventListener('click', function () {
+    try {
+      engine.registerModule({ id: 'Bad Id', name: 'নষ্ট' });
+      $('modMsg').textContent = 'সমস্যা: ত্রুটিপূর্ণ মডিউল গ্রহণ করা হয়েছে!';
+      $('modMsg').className = 'sub bad-text';
+    } catch (e) {
+      $('modMsg').textContent = 'প্রত্যাখ্যান (প্রত্যাশিত): ' + e.code;
+      $('modMsg').className = 'sub ok-text';
+      log('info', 'ত্রুটিপূর্ণ মডিউল প্রত্যাখ্যাত: ' + e.code);
+    }
+  });
+
+  refreshSession();
+
+  /* theme: follow the app's stored choice, read-only */
+  try {
+    var t = localStorage.getItem('aqk-theme');
+    if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+  } catch (e) { /* private mode: leave the default */ }
+})();
+</script>
+</body>
+</html>
