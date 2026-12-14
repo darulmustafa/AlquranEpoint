@@ -89,6 +89,17 @@
       return result;
     }
 
+    /* A calibration's cuts, or null. Both must be numbers: a half-read cut would
+       be a number nobody fitted. */
+    function validCuts(cuts) {
+      if (!cuts || typeof cuts !== 'object') return null;
+      var c2 = cuts['2|4'];
+      var c4 = cuts['4|6'];
+      if (typeof c2 !== 'number' || !isFinite(c2)) return null;
+      if (typeof c4 !== 'number' || !isFinite(c4)) return null;
+      return { twoFour: c2, fourSix: c4, a2: typeof cuts.a2 === 'number' ? cuts.a2 : null };
+    }
+
     /** How many harakat a span is, as a real number. */
     function countsFor(ms, unitMs) {
       if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return null;
@@ -114,6 +125,28 @@
         return out;
       }
       out.counts = counts;
+      /* When the model's calibration gives its own cuts (2|4 and 4|6, in counts),
+         use them: they are fitted data for this model, and a cut of our own
+         would be a number nobody measured. The order they arrive in is the
+         calibration's own. */
+      var cuts = validCuts(opts.cuts);
+      if (cuts) {
+        out.cutSource = 'calibration';
+        /* The calibration's own verdict rule, quoted from it:
+             "count = 2 if r < 2|4, 4 if r < 4|6, else 6"
+           Its cuts are RATIOS of the span to the clip's median short vowel, not
+           counts of 2/4/6 — which is why 4.7 is a cut and not a count. A span
+           below the A2 rung of its display ladder is not a lengthening at all,
+           and that rung is the model's number too. */
+        if (typeof cuts.a2 === 'number' && counts < cuts.a2) {
+          out.reason = counts.toFixed(2) + ' is below the calibration\'s A2 rung (' +
+            cuts.a2 + '): not a lengthening';
+          return out;
+        }
+        out.label = counts < cuts.twoFour ? 'two' : (counts < cuts.fourSix ? 'four' : 'six');
+        out.confident = true;
+        return out;
+      }
       // A quarter-count of tolerance: real recitation is not a metronome, and a
       // 2.1-count madd is a two-count madd.
       var labels = [
@@ -184,7 +217,10 @@
      */
     function compare(input) {
       input = input || {};
-      var ref = fromVowelSpans(input.vowelSpans || {});
+      var engineForMin = input.minShortVowels
+        ? create({ minShortVowels: input.minShortVowels })
+        : null;
+      var ref = (engineForMin || { fromVowelSpans: fromVowelSpans }).fromVowelSpans(input.vowelSpans || {});
       if (!ref.confident) {
         return {
           measured: false,
@@ -195,14 +231,19 @@
           reference: ref
         };
       }
+      var opts = {};
+      if (input.tolerance) opts.tolerance = input.tolerance;
+      var usableCuts = validCuts(input.cuts);
+      if (usableCuts) opts.cuts = input.cuts;
       var spans = (input.vowelSpans.long || []).map(function (ms, i) {
-        var c = classify(ms, ref, input.tolerance ? { tolerance: input.tolerance } : undefined);
+        var c = classify(ms, ref, opts);
         return {
           index: i,
           ms: ms,
           counts: c.counts,
           label: c.label,
           confident: c.confident,
+          cutSource: c.cutSource || null,
           reason: c.reason
         };
       });
@@ -213,6 +254,7 @@
         // constant, and that is the whole point of the module.
         unitSource: 'this take\'s median short vowel',
         counts: spans,
+        cutSource: usableCuts ? 'calibration' : 'ste-defaults',
         unclear: spans.filter(function (s) { return !s.confident; }).length,
         reference: ref
       };

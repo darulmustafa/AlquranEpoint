@@ -265,6 +265,7 @@
     <dt>টোকেন</dt><dd id="aiTokens">—</dd>
     <dt>ক্যালিব্রেশন</dt><dd id="aiCal">—</dd>
     <dt>রেফারেন্স</dt><dd id="aiRef">—</dd>
+    <dt>মাদ্দের একক (মডেল)</dt><dd id="aiMadd">—</dd>
     <dt>মডেলের কী</dt><dd id="aiKeys" style="font-size:.8em">—</dd>
   </dl>
   <p class="sub" id="aiMsg" style="margin:8px 0 0"></p>
@@ -963,6 +964,12 @@
           $('aiRef').textContent = info.hasReference
             ? 'আছে (typeof ' + info.referenceType + ')'
             : 'নেই — ' + (info.referenceType || 'কোনো model.reference নেই');
+          var m = adapter.maddCalibration();
+          $('aiMadd').textContent = m
+            ? (m.unit || '—') + ', min ' + (m.minShortVowels === null ? '—' : m.minShortVowels) +
+              ', কাট ' + (m.preset || '—') + ': ' +
+              (m.cuts && m.cuts.free ? JSON.stringify(m.cuts.free) : '—')
+            : 'ক্যালিব্রেশনে নেই';
           $('aiKeys').textContent = (info.modelKeys || []).join(', ') || '—';
           $('btnAiSample').disabled = info.sampleClips ? false : true;
           log('info', 'নমুনা ক্লিপ: ' + info.sampleClips + 'টি');
@@ -974,6 +981,22 @@
           log('info', 'AI মডেল লোড: ' + info.id);
           // The SDK skill says warm the model at first launch, not at the first
           // recitation. Failure here is not fatal: the model is already loaded.
+          // The reference is not part of the first download: the live model had
+          // isDownloaded=false, so every ayah lookup was null until fetch() ran.
+          // Fetch it once, here, and say what happened.
+          adapter.fetchReference(function (p) {
+            $('aiRef').textContent = 'আনা হচ্ছে… ' +
+              (p && p.stage ? p.stage : '');
+          }).then(function (r) {
+            $('aiRef').textContent = r.downloaded
+              ? 'ডাউনলোড হয়েছে (একবারই)'
+              : 'আনা যায়নি — ' + (r.reason || 'কারণ অজানা');
+            log('info', 'রেফারেন্স: ' + (r.downloaded ? 'ডাউনলোড হয়েছে' : 'ব্যর্থ'));
+          }).catch(function (err) {
+            $('aiRef').textContent = 'ব্যর্থ: ' + (err.code || err.message);
+            log('warn', 'রেফারেন্স আনা যায়নি: ' + (err.code || err.message));
+          });
+
           adapter.prefetch(function (p) {
             var pct = (p && (p.progress != null ? p.progress : p.fraction));
             if (pct != null) say('মডেল প্রস্তুত হচ্ছে… ' + Math.round(pct * 100) + '%');
@@ -1024,10 +1047,13 @@
         // the model object's own properties and its prototype's functions
         model: adapter.shape ? adapter.shape() : null,
         rawReference: describe(adapter.rawReference ? adapter.rawReference() : null),
+        // what the reference object itself says about its state
+        referenceStatus: adapter.referenceStatus ? adapter.referenceStatus() : null,
+        madd: adapter.maddCalibration ? adapter.maddCalibration() : null,
         // three real ayahs, plus one that does not exist, so a null is
         // distinguishable from a shape this code does not recognise
-        ayah1_1: describe(adapter.reference(1, 1)),
         units1_1: describe(adapter.expectedUnits(1, 1)),
+        words1_1: describe(adapter.expectedWords ? adapter.expectedWords(1, 1) : null),
         units2_255: describe(adapter.expectedUnits(2, 255)),
         unitsNonExistent: describe(adapter.expectedUnits(115, 1))
       };
@@ -1118,7 +1144,11 @@
      when the model gave no times — which is what the live model did on
      2026-12-14, so this card is the honest answer to "why is there no time". */
   function timingFromTake(tokens) {
-    var engine = window.STETimingEngine.create({});
+    // The model's own numbers, never ours: unit, minimum short vowels, and the
+    // 2|4 / 4|6 cuts for the preset it names.
+    var madd = adapter && adapter.maddCalibration ? adapter.maddCalibration() : null;
+    var engine = window.STETimingEngine.create(
+      madd && madd.minShortVowels ? { minShortVowels: madd.minShortVowels } : {});
     var spans = engine.spansFromChunk({ tokens: tokens || take.tokenList });
     var outEl = $('tmOut');
     var badges = $('tmBadge');
@@ -1140,7 +1170,15 @@
       return;
     }
 
-    var cmp = engine.compare({ vowelSpans: { short: spans.short, long: spans.long } });
+    var liveCuts = madd && madd.cuts && madd.cuts.free
+      ? { '2|4': madd.cuts.free['2|4'], '4|6': madd.cuts.free['4|6'],
+          a2: madd.displayLadder ? madd.displayLadder.A2 : null }
+      : null;
+    var cmp = engine.compare({
+      vowelSpans: { short: spans.short, long: spans.long },
+      cuts: liveCuts || undefined,
+      minShortVowels: madd && madd.minShortVowels ? madd.minShortVowels : undefined
+    });
     if (!cmp.measured) {
       badges.textContent = 'যথেষ্ট নয়';
       badges.className = 'badge b-warn';
@@ -1155,8 +1193,11 @@
     outEl.textContent = cmp.counts.map(function (c) {
       return 'স্প্যান ' + (c.index + 1) + ': ' + Math.round(c.ms) + ' ms → ' +
         (c.confident ? c.label : 'স্পষ্ট নয়') +
-        (c.counts !== null ? ' (' + c.counts.toFixed(2) + ' হারাকাত)' : '');
-    }).join('\n') + '\n\nকোনো রায় নেই — শুধু মাপ।';
+        (c.counts !== null ? ' (x' + c.counts.toFixed(2) + ')' : '') +
+        (c.reason ? ' — ' + c.reason : '');
+    }).join('\n') +
+      '\n\nকাট: ' + (cmp.cutSource === 'calibration' ? 'মডেলের ক্যালিব্রেশন থেকে' : 'STE-র নিজস্ব') +
+      '\nকোনো রায় নেই — শুধু মাপ।';
     log('info', 'timing: ' + cmp.counts.length + ' স্প্যান মাপা হয়েছে');
   }
 

@@ -262,6 +262,57 @@
       };
     }
 
+    /* The reference's own shape, as the live model reported it on 2026-12-14:
+         { isDownloaded, fetch, units, words, crossAyah, names }
+       `fetch()` is the "fetch it once" the docs mention but never name, and it
+       had not been called: isDownloaded was false, so every lookup returned
+       null. Nothing is downloaded until a caller asks for it. */
+    function referenceStatus() {
+      var ref = model && model.reference;
+      if (!ref) return { present: false };
+      return {
+        present: true,
+        downloaded: ref.isDownloaded === true,
+        canFetch: typeof ref.fetch === 'function',
+        hasUnits: typeof ref.units === 'function',
+        hasWords: typeof ref.words === 'function',
+        hasNames: typeof ref.names === 'function',
+        hasCrossAyah: typeof ref.crossAyah === 'function'
+      };
+    }
+
+    /**
+     * Fetch the reference data once, if it is not already here.
+     * @returns {Promise<{downloaded: boolean, fetched: boolean, reason?: string}>}
+     */
+    function fetchReference(progress) {
+      return Promise.resolve().then(function () {
+        var ref = model && model.reference;
+        if (!ref) {
+          throw fail('reference_unavailable',
+            'this model has no reference object; expected units cannot be read');
+        }
+        if (ref.isDownloaded === true) {
+          return { downloaded: true, fetched: false, reason: 'already downloaded' };
+        }
+        if (typeof ref.fetch !== 'function') {
+          throw fail('reference_unavailable',
+            'the reference is not downloaded and has no fetch(); its keys are: ' +
+            Object.keys(ref).join(', '));
+        }
+        return Promise.resolve(ref.fetch(function (p) {
+          if (typeof progress === 'function') {
+            try { progress(p); } catch (e) { /* a UI hook must not break this */ }
+          }
+        })).then(function () {
+          return { downloaded: ref.isDownloaded === true, fetched: true };
+        });
+      }).catch(function (err) {
+        if (err && err.code) throw err;
+        throw fail('reference_failed', (err && err.message) || 'the reference could not be fetched');
+      });
+    }
+
     /**
      * The expected units of an ayah, as the model's reference gives them.
      * The shape of the reference is not documented, so this reads the three
@@ -273,8 +324,15 @@
     function expectedUnits(surah, ayah) {
       var ref = model && model.reference;
       if (!ref) return null;
+      // Not downloaded yet: say so instead of returning null, which would read
+      // as "this ayah has no units".
+      if (ref.isDownloaded === false) {
+        return { units: null, source: 'not_downloaded',
+          reason: 'call fetchReference() once; the reference is not part of the first download' };
+      }
       var got = null;
-      if (typeof ref.ayah === 'function') got = ref.ayah(surah, ayah);
+      if (typeof ref.units === 'function') got = ref.units(surah, ayah);
+      else if (typeof ref.ayah === 'function') got = ref.ayah(surah, ayah);
       else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
       else if (ref[surah] !== undefined) got = ref[surah][ayah];
       if (got === null || typeof got === 'undefined') return null;
@@ -288,19 +346,54 @@
       return { units: null, source: 'unrecognised', shape: Object.keys(got).slice(0, 10) };
     }
 
+    /** The words of an ayah, when the reference can give them. */
+    function expectedWords(surah, ayah) {
+      var ref = model && model.reference;
+      if (!ref || ref.isDownloaded === false || typeof ref.words !== 'function') return null;
+      var got = ref.words(surah, ayah);
+      return Array.isArray(got) ? got : null;
+    }
+
+    /** Whether the model's reference counts an ayah across the surah boundary. */
+    function crossesAyah(surah, ayah) {
+      var ref = model && model.reference;
+      if (!ref || ref.isDownloaded === false || typeof ref.crossAyah !== 'function') return null;
+      var got = ref.crossAyah(surah, ayah);
+      return typeof got === 'boolean' ? got : null;
+    }
+
+    /* The madd block of the calibration, copied as data and never interpreted
+       beyond the shape the calibration itself documents. `unit` is the model's
+       own rule: a lengthening is counted in the take's median short-vowel span,
+       with at least `min_short_vowels` of them. The default here is the
+       calibration's own number when it is present. */
+    function maddCalibration(context, preset) {
+      var cal = calibrationOf();
+      var ctx = cal && cal.json && cal.json.contexts
+        ? (cal.json.contexts[context] || cal.json.contexts[cal.json.default_context])
+        : null;
+      if (!ctx || !ctx.madd) return null;
+      var m = ctx.madd;
+      var cuts = (m.preset_cuts && m.preset_cuts[preset || cal.json.default_preset]) || m.cuts || null;
+      return {
+        status: m.status || null,
+        unit: m.unit || null,
+        minShortVowels: typeof m.min_short_vowels === 'number' ? m.min_short_vowels : null,
+        cuts: cuts,
+        displayLadder: m.display_ladder || null,
+        preset: preset || (cal.json.default_preset || null),
+        context: context || (cal.json.default_context || null)
+      };
+    }
+
     /**
      * The expected units of an ayah, from the model's own reference.
      * Returns null when the reference has not been fetched — never a guess.
      */
     function reference(surah, ayah) {
-      if (!model || !model.reference) return null;
-      var ref = model.reference;
-      if (typeof ref.ayah === 'function') return ref.ayah(surah, ayah);
-      if (typeof ref.get === 'function') return ref.get(surah, ayah);
-      if (ref[surah] !== undefined) {
-        return ref[surah][ayah] !== undefined ? ref[surah][ayah] : null;
-      }
-      return null;
+      var got = expectedUnits(surah, ayah);
+      if (!got || !Array.isArray(got.units)) return null;
+      return { units: got.units, words: got.words || null };
     }
 
     /* Turn one SDK chunk into STE's contract, or null if it carries nothing.
@@ -593,6 +686,11 @@
       },
       rawReference: function () { return model ? model.reference : null; },
       expectedUnits: expectedUnits,
+      expectedWords: expectedWords,
+      crossesAyah: crossesAyah,
+      referenceStatus: referenceStatus,
+      fetchReference: fetchReference,
+      maddCalibration: maddCalibration,
       status: function () {
         return {
           sdkPresent: !!QuranLab,

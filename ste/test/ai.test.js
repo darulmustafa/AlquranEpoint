@@ -33,6 +33,35 @@ function eq(name, a, b) { ok(name, JSON.stringify(a) === JSON.stringify(b), 'got
 
 /* ---- fakes, shaped exactly like the documented SDK ------------------- */
 
+/* The reference as the live model reported it on 2026-12-14:
+     { isDownloaded, fetch, units, words, crossAyah, names }
+   `fetch()` is what the docs call "fetch it once" without naming it, and until
+   it is called every lookup returns nothing. A fake that skipped this would
+   hide the whole class of bug this shape caused. */
+function makeLiveReference() {
+  const state = { isDownloaded: false, fetched: 0 };
+  return {
+    get isDownloaded() { return state.isDownloaded; },
+    fetch(progress) {
+      state.fetched++;
+      if (typeof progress === 'function') progress({ stage: 'downloaded', bytes: 1 });
+      state.isDownloaded = true;
+      return Promise.resolve();
+    },
+    units(surah, ayah) {
+      if (!state.isDownloaded) return null;
+      return surah === 1 && ayah === 1 ? [4, 5, 6] : null;
+    },
+    words(surah, ayah) {
+      if (!state.isDownloaded) return null;
+      return surah === 1 && ayah === 1
+        ? ['\u0628\u0650\u0633\u0652\u0645\u0650', '\u0627\u0644\u0644\u0651\u064e\u0647\u0650'] : null;
+    },
+    crossAyah(surah, ayah) { return state.isDownloaded ? false : null; },
+    names() { return state.isDownloaded ? [] : null; }
+  };
+}
+
 function makeSdk(opts) {
   opts = opts || {};
   const log = { created: 0, modelCalls: 0, listenParams: null };
@@ -93,7 +122,7 @@ function makeSdk(opts) {
               // The real SDK hands back an ARRAY of names (sb6287, 2026-12-14),
               // not an object keyed by id.
               tokens: ['a', 'b'],
-              reference: { 1: { 1: { units: [4, 5, 6], words: 4 } } },
+              reference: makeLiveReference(),
               sampleClips: ['clip-a', 'clip-b'],
               reportRecited: true,      // the session does it; see below
               listen(params) {
@@ -123,7 +152,7 @@ function makeSdk(opts) {
     }
   };
 
-  return { QuranLab, log };
+  return { QuranLab, log, makeLiveReference };
 }
 
 function load() {
@@ -178,9 +207,28 @@ function load() {
     ok('and lists the model\'s own keys, so a missing call can be named',
       info.modelKeys.indexOf('listen') > -1 && info.modelKeys.indexOf('reference') > -1);
     eq('and counts the sample clips', info.sampleClips, 2);
-    // the reference lookup is passed through, and refuses to guess
+    /* The live reference is downloaded on demand: isDownloaded was false, and
+       every lookup returned null until fetch() ran. The adapter must say which
+       of the two it is looking at, never "this ayah has no units". */
+    eq('before the fetch, the lookup refuses by name',
+      adapter.reference(1, 1), null);
+    eq('and expectedUnits() says why',
+      adapter.expectedUnits(1, 1).source, 'not_downloaded');
+    eq('the status shows the reference is not here yet',
+      [adapter.referenceStatus().present, adapter.referenceStatus().downloaded],
+      [true, false]);
+
+    const fetched = await adapter.fetchReference();
+    eq('fetchReference() fetches once', [fetched.fetched, fetched.downloaded], [true, true]);
+    eq('the status now says downloaded', adapter.referenceStatus().downloaded, true);
     eq('an ayah of the reference resolves', adapter.reference(1, 1).units, [4, 5, 6]);
+    eq('its words come through as the reference gives them',
+      adapter.expectedWords(1, 1).length, 2);
+    eq('crossing is reported as the reference says', adapter.crossesAyah(1, 1), false);
     eq('an ayah that is not in it resolves to null', adapter.reference(2, 282), null);
+    const refAgain = await adapter.fetchReference();
+    eq('a second fetch downloads nothing', [refAgain.fetched, refAgain.reason],
+      [false, 'already downloaded']);
 
     // thresholds must come from the model, not from source
     eq('calibration is copied from the model, at runtime',
@@ -406,9 +454,11 @@ function load() {
     // 5f2. the expected units, from whatever shape the reference has
     const refAdapter = MOD.createQuranLabAdapter({ QuranLab: makeSdk().QuranLab, key: 'k' });
     await refAdapter.load();
+    await refAdapter.fetchReference();   // the live reference needs this once
     eq('a reference that hands back an object with units',
       refAdapter.expectedUnits(1, 1).units, [4, 5, 6]);
-    eq('and says where it got them', refAdapter.expectedUnits(1, 1).source, 'object.units');
+    // the live reference's units() hands back a plain array
+    eq('and says where it got them', refAdapter.expectedUnits(1, 1).source, 'array');
     eq('an ayah the reference does not have is null, not an empty list',
       refAdapter.expectedUnits(2, 282), null);
     ok('the probe can name the model\'s own keys',
@@ -478,6 +528,58 @@ function load() {
     const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
     ok('no take silently falls back to the microphone',
       src.indexOf('getUserMedia') === -1);
+  }
+
+  console.log('\n6. the madd numbers come from the calibration, as data');
+  {
+    // The live calibration (2026-12-14) says: a lengthening is counted in the
+    // take's median short-vowel span, needs at least 3 of them, and the 2|4 cut
+    // is 9.433 in the balanced preset at c16_l64. The adapter must copy those
+    // numbers, never carry its own.
+    function withCalibration(cal) {
+      return MOD.createQuranLabAdapter({
+        QuranLab: {
+          TajweedClient: {
+            create: () => Promise.resolve({
+              model: () => Promise.resolve({
+                tokens: [], sampleClips: [], calibration: cal,
+                listen: () => Promise.resolve({ chunks: {} }),
+                reference: makeLiveReference()
+              })
+            })
+          }
+        },
+        key: 'k'
+      });
+    }
+    const cal = {
+      json: {
+        default_context: 'c16_l64', default_preset: 'balanced',
+        contexts: { c16_l64: { madd: {
+          status: 'validated', unit: 'median_short_vowel_segment', min_short_vowels: 3,
+          cuts: { free: { '2|4': 4.7, '4|6': 23.6 } },
+          preset_cuts: { balanced: { free: { '2|4': 4.7, '4|6': 23.6 } } },
+          display_ladder: { A2: 1.333, A6: 45.375 }
+        } } }
+      }
+    };
+    const a = withCalibration(cal);
+    await a.load();
+    const m = a.maddCalibration();
+    eq('the unit is the model\'s own', m.unit, 'median_short_vowel_segment');
+    eq('the minimum short vowels is the model\'s own', m.minShortVowels, 3);
+    eq('the cut is copied from the calibration', m.cuts.free['2|4'], 4.7);
+    eq('and the preset it came from is named', m.preset, 'balanced');
+
+    // No calibration: no numbers, and no default invented in their place.
+    const b = withCalibration(null);
+    await b.load();
+    eq('no calibration means no madd numbers', b.maddCalibration(), null);
+
+    // The source must not carry the live thresholds as constants.
+    const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
+    ok('no 9.433 is baked into the adapter', src.indexOf('9.433') === -1);
+    ok('and no 23.6 either', src.indexOf('23.6') === -1);
   }
 
   console.log('\n' + '='.repeat(60));

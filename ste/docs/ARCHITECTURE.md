@@ -271,6 +271,18 @@ A second run, this time to the end, added two more rows:
 | every token carries `firstMs/peakMs/lastMs/confidence` | all four `undefined`; only `id` and `name` (a phone) | keeps them `null`, publishes `phones`, and never invents a time |
 | every chunk carries `heads` | `heads: {}` on all 18 chunks | no head, no evidence — the page shows an empty list, not a verdict |
 
+A third run answered the reference question and closed the last guess:
+
+```
+model.reference = { isDownloaded, fetch, units, words, crossAyah, names }
+```
+
+It is present at load and **empty until `fetch()` runs** — the "fetch it once" the
+docs mention without naming. `fetchReference()` does it once; the calibration's
+`madd.min_short_vowels` (3, not STE's 6) and its per-preset cuts (ratios, e.g.
+`2|4: 4.7`) are now read as data instead of assumed, so `timing-engine.classify()`
+reports `cutSource: 'calibration'` when it used them.
+
 `timing-engine.spansFromChunk()` turns model token times into short/long vowel spans;
 with no times it returns zero spans and says how many vowels it could not use. The
 page's Phase 7 card then reports "সময় পাওয়া যায়নি" rather than a measurement.

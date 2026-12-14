@@ -194,6 +194,49 @@ console.log('\n7. spans from the model\'s own token times (live shape, 2026-12-1
     six.counts.map(function (c) { return c.label; }), ['two', 'four', 'unclear']);
 }
 
+console.log('\n8. the cuts and the minimum come from the model, when it gives them');
+{
+  const engine = W.STETimingEngine.create({});
+  const spans = { short: [88, 92, 90, 86, 94, 90], long: [180, 360, 300] };
+
+  // STE's own default cuts, for comparison
+  const own = engine.compare({ vowelSpans: spans });
+  eq('with no calibration the cuts are STE\'s own', own.cutSource, 'ste-defaults');
+  eq('and the labels it gives', own.counts.map(function (c) { return c.label; }),
+    ['two', 'four', 'unclear']);
+
+  /* The live calibration's free-madd cuts for c16_l64: 4.7 and 23.6, with the
+     A2 rung of its display ladder at 1.333. The cuts are RATIOS (span / median
+     short vowel), and the calibration's own rule reads: count = 2 if r < 2|4. */
+  const liveCuts = { '2|4': 4.7, '4|6': 23.6, a2: 1.333 };
+  const cal = engine.compare({ vowelSpans: spans, cuts: liveCuts });
+  eq('with the calibration the source is named', cal.cutSource, 'calibration');
+  eq('2.0 counts is under the 4.7 cut: two', cal.counts[0].label, 'two');
+  eq('4.0 counts is still under 4.7: two, not four', cal.counts[1].label, 'two');
+  eq('and 3.33 counts is under A2 x something? no — above A2, so it is read',
+    cal.counts[2].counts > 1.333, true);
+  ok('the cut is attributed to the calibration', cal.counts[0].cutSource === 'calibration');
+
+  // below the A2 rung: not a lengthening at all, and said so
+  const short = engine.compare({ vowelSpans: spans, cuts: liveCuts });
+  const tiny = engine.classify(100, short.reference, { cuts: liveCuts });
+  eq('1.11 counts is below A2: no lengthening claimed', tiny.label, 'unclear');
+  ok('and the reason names the rung', /A2/.test(tiny.reason), tiny.reason);
+
+  // The calibration says min_short_vowels = 3 for this model, not STE's 6
+  const three = engine.compare({
+    vowelSpans: { short: [90, 92, 88], long: [180] }, minShortVowels: 3
+  });
+  eq('three short vowels are enough when the model says so', three.measured, true);
+  const five = engine.compare({ vowelSpans: { short: [90, 92, 88] } });
+  eq('but STE\'s own minimum still refuses them', five.measured, false);
+
+  // A cut that is not a number must be ignored, never half-applied
+  const bad = engine.compare({ vowelSpans: spans, cuts: { '2|4': 'x', '4|6': 23.6 } });
+  eq('and the labels it gives are STE\'s again', bad.counts[0].label, 'two');
+  eq('a non-numeric cut falls back to STE\'s defaults', bad.cutSource, 'ste-defaults');
+}
+
 console.log('\n' + '='.repeat(60));
 console.log('Phase 7 timing tests: ' + passed + '/' + (passed + failures.length) + ' passed');
 if (failures.length) {

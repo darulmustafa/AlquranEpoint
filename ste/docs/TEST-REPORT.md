@@ -5,16 +5,16 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 78 + 50 + 48 + 44 = 511 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 93 + 50 + 61 + 44 = 539 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **78** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **93** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
-| `node ste/test/timing.test.js` | **48** | lengthening against the take's own median, never a constant |
+| `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
 
 Every number below is copied from a run, not typed from memory.
@@ -748,8 +748,16 @@ ALL CHECKS PASSED
   ✓ and says what kind of thing the reference is
   ✓ and lists the model's own keys, so a missing call can be named
   ✓ and counts the sample clips
+  ✓ before the fetch, the lookup refuses by name
+  ✓ and expectedUnits() says why
+  ✓ the status shows the reference is not here yet
+  ✓ fetchReference() fetches once
+  ✓ the status now says downloaded
   ✓ an ayah of the reference resolves
+  ✓ its words come through as the reference gives them
+  ✓ crossing is reported as the reference says
   ✓ an ayah that is not in it resolves to null
+  ✓ a second fetch downloads nothing
   ✓ calibration is copied from the model, at runtime
   ✓ calibration is a fresh copy on every call
   ✓ no 0.61 threshold is baked into the adapter source
@@ -821,8 +829,17 @@ ALL CHECKS PASSED
   ✓ a nameless token takes its name from the vocabulary
   ✓ no take silently falls back to the microphone
 
+6. the madd numbers come from the calibration, as data
+  ✓ the unit is the model's own
+  ✓ the minimum short vowels is the model's own
+  ✓ the cut is copied from the calibration
+  ✓ and the preset it came from is named
+  ✓ no calibration means no madd numbers
+  ✓ no 9.433 is baked into the adapter
+  ✓ and no 23.6 either
+
 ============================================================
-Phase 5 AI adapter tests: 78/78 passed
+Phase 5 AI adapter tests: 93/93 passed
 ALL CHECKS PASSED
 ```
 
@@ -965,8 +982,23 @@ ALL CHECKS PASSED
   ✓ the unit is the take's own median
   ✓ counts are per span, in the take's own unit
 
+8. the cuts and the minimum come from the model, when it gives them
+  ✓ with no calibration the cuts are STE's own
+  ✓ and the labels it gives
+  ✓ with the calibration the source is named
+  ✓ 2.0 counts is under the 4.7 cut: two
+  ✓ 4.0 counts is still under 4.7: two, not four
+  ✓ and 3.33 counts is under A2 x something? no — above A2, so it is read
+  ✓ the cut is attributed to the calibration
+  ✓ 1.11 counts is below A2: no lengthening claimed
+  ✓ and the reason names the rung
+  ✓ three short vowels are enough when the model says so
+  ✓ but STE's own minimum still refuses them
+  ✓ and the labels it gives are STE's again
+  ✓ a non-numeric cut falls back to STE's defaults
+
 ============================================================
-Phase 7 timing tests: 48/48 passed
+Phase 7 timing tests: 61/61 passed
 ALL CHECKS PASSED
 ```
 
@@ -1058,5 +1090,32 @@ The last two are why the timing card exists: the model gave 18 chunks of phones 
 no times at all, so the honest result is "not measured", and the page now says
 exactly that instead of showing a dash.
 
-**Suites after this work:** ai 78 (was 41 at the Phase 5 report), timing 48 (was 38).
+**Suites after this work:** ai 93 (was 41 at the Phase 5 report), timing 61 (was 38).
 The live take's own token sequence is a fixture in both.
+
+## The reference: it is downloaded, not shipped
+
+The probe on 2026-12-14 answered the open question in one shot:
+
+```
+reference = { isDownloaded: false, fetch, units, words, crossAyah, names }
+```
+
+`model.reference` is present from load, but **empty until `fetch()` runs** — which is
+what the docs mean by "it is not part of the first download; fetch it once" without
+ever naming the call. Every ayah lookup had returned `null` because nothing had
+fetched it. `fetchReference()` now does it once, reports whether it was already
+there, and `expectedUnits()` answers `source: 'not_downloaded'` instead of the
+ambiguous `null` when it has not run.
+
+The same probe returned the whole calibration as data. Two of its numbers were
+being guessed in STE and now are not:
+
+| Was | Calibration says | Now |
+|---|---|---|
+| STE's own minimum of 6 short vowels | `min_short_vowels: 3` | passed in from the model |
+| STE's own 2/4/6 tolerance | cuts per preset and class, e.g. `free: {"2|4": 4.7, "4|6": 23.6}` | `classify()` reads them, and attributes the result to `calibration` |
+| "count = 2, 4, 6" | ratios of span to median short vowel | labels from the ratios, with the A2 rung as the floor |
+
+`maddCalibration()` copies the block verbatim, and a test asserts that neither
+`9.433` nor `23.6` appears in the adapter's source — they belong to the model.
