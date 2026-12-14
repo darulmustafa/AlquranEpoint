@@ -12,6 +12,7 @@ AlquranEpoint/
 ├── js/tracker.js               ← Speech Recognition + Needleman–Wunsch word alignment
 ├── js/recitation-analysis.js   ← মাইক্রোফোন সিগন্যাল (RMS) পরীক্ষা — শুধু ভিত্তি
 ├── js/app.js                   ← রাউটার, রিডার, নামাজ, কিবলা, UI wiring
+├── serve.py                    ← লোকাল প্রিভিউ সার্ভার (no-cache)
 ├── docs/ARCHITECTURE.md        ← আর্কিটেকচার, feasibility, রোডম্যাপ
 └── docs/RECITATION_ANALYSIS.md ← তাজবিদ ইঞ্জিনের সৎ অবস্থা ও মডেল তথ্য
 ```
@@ -21,9 +22,13 @@ AlquranEpoint/
 `file://` দিয়ে খুললে কম্পাস/মাইক/API কাজ করবে না। একটি লোকাল সার্ভার দরকার:
 
 ```bash
-python3 -m http.server 8000
+python3 serve.py 8000        # no-cache dev server (preferred)
+# বা: python3 -m http.server 8000
 # তারপর: http://localhost:8000
 ```
+
+`serve.py` বান্ডলারের বদলে শুধু `Cache-Control: no-store` যোগ করে, যাতে CSS/JS এডিট করার পর
+ব্রাউজার পুরোনো ফাইল না দেখায়।
 
 মাইক, জিওলোকেশন ও সেন্সরের জন্য **HTTPS** (বা `localhost`) আবশ্যক।
 
