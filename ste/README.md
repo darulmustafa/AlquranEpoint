@@ -1,6 +1,7 @@
 # Salamot Tajweed Engine (STE)
 
-**Version 0.4.0 — Phases 1–6: core · Quran text · rule sites · capture · model adapter · CTC evidence.**
+**Version 0.5.0 — Phases 1–9: core · Quran text · rule sites · capture · model adapter ·
+CTC evidence · timing · evaluation · Bengali feedback.**
 
 STE is an engine that will read a learner's Quran recitation and explain it the
 way a tajweed teacher would. It is **not built yet**. Phase 1 built the skeleton,
@@ -26,7 +27,12 @@ today and what does not.
 > - **The CTC maths that turns model output into evidence:** a forward
 >   algorithm verified against brute force, head fusion with the calibration's
 >   own weight, and threshold comparison that carries the class's status.
-> - A separate test page and **381 automated checks**.
+> - **Timing that uses the reciter's own speed:** a madd is counted against the
+>   take's median short vowel, never a fixed number of milliseconds, and the test
+>   proves a slow child and a fast adult get the same verdicts.
+> - **Bengali feedback whose sentences are tested:** no line may accuse, every
+>   line carries its rule's status, and `score` is still `null`.
+> - A separate test page and **464 automated checks**.
 >
 > ### What does NOT work yet
 > - **The microphone records, but nothing is recognised.** What you say is
@@ -64,6 +70,8 @@ node ste/test/reference.test.js  # 91 checks on the words and the rule sites
 node ste/test/audio.test.js      # 56 checks on capture — no microphone needed
 node ste/test/ai.test.js         # 41 checks on the adapter — no SDK key needed
 node ste/test/ctc.test.js        # 50 checks on the CTC maths — no model needed
+node ste/test/timing.test.js     # 38 checks on lengthening — no recording needed
+node ste/test/feedback.test.js   # 44 checks on the Bengali sentences
 ```
 
 ---
@@ -102,8 +110,8 @@ ste/
 │   ├── quran-reference.js        metadata + words + rule sites            (Phase 2)
 │   ├── rule-sites.js             11 rules, text sites only                (Phase 3)
 │   ├── tajweed-rules.js          18-rule registry, no promotion           (Phase 3)
-│   ├── timing-engine.js          stub with the measurement contract       (Phase 7)
-│   ├── evaluation-engine.js      grouping, no score                       (Phase 8)
+│   ├── timing-engine.js          median short vowel + counts              (Phase 7)
+│   ├── evaluation-engine.js      grouping, evidence strength, no score    (Phase 8)
 │   └── feedback-engine.js        Bengali text + limitations               (Phase 9)
 ├── data/
 │   ├── ste-reference.js          GENERATED — surah metadata + ayah counts
@@ -153,12 +161,13 @@ written from memory.
 
 ## Next
 
-**Phase 7 — timing.** Measure a madd against the take's own median short-vowel
-span using `timing_log_probs`: a duration is objective only when the unit is the
-reciter's own speed, never a fixed millisecond count.
+**Integration (Phase 11)** can start: a separate "তাজবিদ টেস্ট" section in the
+app, with the existing recitation tracker and STE arbitrated by the microphone
+lock that has existed since Phase 1. The main app is untouched until that is
+asked for explicitly.
 
-**Phase 6 is not finished, and cannot be finished in this sandbox:** the maths is
-verified, but no real model output has been through it. Two things block that,
-and both belong to the project owner — the Quran Lab **web key** for
-`darulmustafa.github.io`, and approval of the 55.5 MB first download on classroom
-phones.
+**What cannot be finished here:** phases 6–7 have verified mathematics but no
+real recitation has been through them, and Phase 10 (expert validation) needs
+held-out recordings and a tajweed teacher. Two decisions belong to the project
+owner — the Quran Lab **web key** for `darulmustafa.github.io`, and approval of
+the 55.5 MB first download on classroom phones.

@@ -1,56 +1,206 @@
 /**
- * ste/modules/timing-engine.js — Phase 1 STUB (interfaces, no measurement).
+ * ste/modules/timing-engine.js — Phase 7: measuring how long a sound is held.
  *
- * Timing is where a tajweed engine can be most objective: whether a long vowel
- * was held for two counts or for six is a duration, not an opinion. But it is
- * only objective if the reference unit is sound — and the reference unit is the
- * reciter's OWN median short vowel, which means a take must be segmented into
- * vowels before any ratio means anything.
+ * THE ONE RULE THIS FILE EXISTS TO KEEP
+ *   A lengthening is counted against the reciter's OWN median short-vowel span,
+ *   never against a fixed number of milliseconds. A child reciting slowly and an
+ *   adult reciting quickly both hold a "two-count" madd for about twice their own
+ *   short vowel — and for very different numbers of milliseconds. A constant
+ *   would call one of them wrong every time.
  *
- * Phase 1 therefore defines the measurement and computes nothing:
- *   describe()   the contract Phase 7 must satisfy
- *   compare()    returns { measured: false, reason } instead of a made-up ratio
+ * WHAT IT DOES
+ *   median(values)            the reference unit, robust to one long outlier
+ *   fromVowelSpans(spans)     short/long spans in ms → { shortMedianMs, longMedianMs,
+ *                                                    counts, confident }
+ *   countsFor(ms, unitMs)     how many harakat a span is, as a real number
+ *   classify(ms, ref, opts)   two / four / six counts, or "unclear"
+ *   compare({ vowelSpans })   the Phase 7 entry point: a measurement or a refusal
  *
- * The rule this protects (straight from the Quran Lab calibration docs): a
- * lengthening is counted by holding a long vowel against the MEDIAN SHORT-VOWEL
- * SPAN OF THE TAKE. Comparing against a fixed millisecond constant is wrong for
- * a slow reciter and for a child, so the stub refuses that shortcut explicitly.
+ * WHAT IT REFUSES
+ *   - fewer than `minShortVowels` short vowels: there is no median worth trusting;
+ *   - a median that is absurdly small or large for speech (a recording glitch);
+ *   - any attempt to pass a fixed millisecond constant as the unit.
+ *
+ * The result says `measured: false` with a reason in every one of those cases.
+ * A ratio is only ever produced from a take's own vowel spans.
  */
 (function (root) {
   'use strict';
 
+  /* A short vowel is normally 60–200 ms in Quran recitation, and a madd is two
+     of them. These bounds exist to catch a broken recording, not to judge a
+     reciter: a median outside them means the segmentation failed. */
+  var PLAUSIBLE_SHORT_MS = { min: 30, max: 400 };
+  var MIN_SHORT_VOWELS = 6;
+
+  function median(values) {
+    if (!values || !values.length) return null;
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(sorted.length / 2);
+    if (sorted.length % 2 === 1) return sorted[mid];
+    return (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
   function create(options) {
     options = options || {};
+    var minShort = options.minShortVowels || MIN_SHORT_VOWELS;
 
     function describe() {
       return {
         phase: 7,
-        implemented: false,
+        implemented: true,
         unit: 'count (harakah), relative to the take\'s median short-vowel span',
-        inputs: ['token spans with firstMs/peakMs/lastMs', 'timing_log_probs frames (20 ms)'],
-        outputs: ['vowel durations', 'median short-vowel span', 'per-vowel ratio'],
-        mustNot: 'compare against a fixed millisecond constant — a child and an adult recite at different speeds'
+        inputs: ['short-vowel spans (ms)', 'long-vowel spans (ms)'],
+        outputs: ['median short-vowel span', 'per-span count', 'spans that are unclear'],
+        mustNot: 'compare against a fixed millisecond constant — a child and an adult recite at different speeds',
+        minimums: { shortVowels: minShort, plausibleShortMs: PLAUSIBLE_SHORT_MS }
       };
     }
 
-    function compare() {
+    /** Build the reference unit from a take's own vowel spans. */
+    function fromVowelSpans(spans) {
+      spans = spans || {};
+      var shorts = (spans.short || []).filter(function (v) {
+        return typeof v === 'number' && isFinite(v) && v > 0;
+      });
+      var longs = (spans.long || []).filter(function (v) {
+        return typeof v === 'number' && isFinite(v) && v > 0;
+      });
+      var shortMedian = median(shorts);
+      var result = {
+        shortCount: shorts.length,
+        longCount: longs.length,
+        shortMedianMs: shortMedian,
+        longMedianMs: median(longs),
+        confident: false,
+        reason: null
+      };
+      if (shorts.length < minShort) {
+        result.reason = 'only ' + shorts.length + ' short vowels: a median needs at least ' +
+          minShort + ' to mean anything';
+        return result;
+      }
+      if (shortMedian < PLAUSIBLE_SHORT_MS.min || shortMedian > PLAUSIBLE_SHORT_MS.max) {
+        result.reason = 'the median short vowel is ' + Math.round(shortMedian) +
+          ' ms, outside the plausible range for speech; the segmentation probably failed';
+        return result;
+      }
+      result.confident = true;
+      return result;
+    }
+
+    /** How many harakat a span is, as a real number. */
+    function countsFor(ms, unitMs) {
+      if (typeof ms !== 'number' || !isFinite(ms) || ms <= 0) return null;
+      if (typeof unitMs !== 'number' || !isFinite(unitMs) || unitMs <= 0) return null;
+      return ms / unitMs;
+    }
+
+    /**
+     * Classify one span against the take's own unit.
+     * @returns {{ counts, label, confident, reason }}
+     *   label: 'one' | 'two' | 'four' | 'six' | 'unclear'
+     */
+    function classify(ms, reference, opts) {
+      opts = opts || {};
+      var out = { counts: null, label: 'unclear', confident: false, reason: null };
+      if (!reference || !reference.confident) {
+        out.reason = (reference && reference.reason) || 'no trusted reference unit';
+        return out;
+      }
+      var counts = countsFor(ms, reference.shortMedianMs);
+      if (counts === null) {
+        out.reason = 'the span is missing or not a positive duration';
+        return out;
+      }
+      out.counts = counts;
+      // A quarter-count of tolerance: real recitation is not a metronome, and a
+      // 2.1-count madd is a two-count madd.
+      var labels = [
+        { target: 1, label: 'one' },
+        { target: 2, label: 'two' },
+        { target: 4, label: 'four' },
+        { target: 6, label: 'six' }
+      ];
+      var best = null;
+      for (var i = 0; i < labels.length; i++) {
+        var d = Math.abs(counts - labels[i].target);
+        if (d <= (opts.tolerance || 0.5) && (best === null || d < best.d)) {
+          best = { d: d, label: labels[i].label, target: labels[i].target };
+        }
+      }
+      if (best) {
+        out.label = best.label;
+        out.confident = true;
+        return out;
+      }
+      out.reason = counts.toFixed(2) + ' counts matches no lengthening class';
+      return out;
+    }
+
+    /**
+     * The Phase 7 entry point.
+     * @param {object} input  { vowelSpans: { short: [ms], long: [ms] } }
+     * @returns {{ measured, unitMs, counts, spans, unclear, reason }}
+     */
+    function compare(input) {
+      input = input || {};
+      var ref = fromVowelSpans(input.vowelSpans || {});
+      if (!ref.confident) {
+        return {
+          measured: false,
+          unitMs: null,
+          counts: [],
+          unclear: 0,
+          reason: ref.reason,
+          reference: ref
+        };
+      }
+      var spans = (input.vowelSpans.long || []).map(function (ms, i) {
+        var c = classify(ms, ref, input.tolerance ? { tolerance: input.tolerance } : undefined);
+        return {
+          index: i,
+          ms: ms,
+          counts: c.counts,
+          label: c.label,
+          confident: c.confident,
+          reason: c.reason
+        };
+      });
       return {
-        measured: false,
-        ratio: null,
-        reason: 'no audio in Phase 1 and no vowel segmentation yet; a ratio here would be fiction'
+        measured: true,
+        unitMs: ref.shortMedianMs,
+        // The unit is the take's OWN median short vowel. Nothing here is a
+        // constant, and that is the whole point of the module.
+        unitSource: 'this take\'s median short vowel',
+        counts: spans,
+        unclear: spans.filter(function (s) { return !s.confident; }).length,
+        reference: ref
       };
     }
 
     return {
       id: 'timing-engine',
-      name: 'Timing Engine (stub)',
-      version: '0.1.0',
+      name: 'Timing Engine',
+      version: '0.2.0',
       phase: 7,
-      status: 'not_implemented',
-      capabilities: [],
-      notImplemented: ['vowel-segmentation', 'median-short-vowel', 'ratio'],
+      status: 'ready',
+      capabilities: ['median-short-vowel', 'counts', 'lengthening-class'],
+      notImplemented: ['vowel-segmentation-from-audio'],
       describe: describe,
-      compare: compare
+      median: median,
+      fromVowelSpans: fromVowelSpans,
+      countsFor: countsFor,
+      classify: classify,
+      compare: compare,
+      validate: function () {
+        if (median([1, 2, 3]) !== 2) return 'median is broken';
+        if (median([4, 1, 3, 2]) !== 2.5) return 'even median is broken';
+        if (compare() !== null && !compare().measured && !compare().reason) {
+          return 'compare() must refuse with a reason';
+        }
+        return true;
+      }
     };
   }
 

@@ -1,18 +1,21 @@
 # STE — Test Report
 
-**Engine:** Salamot Tajweed Engine v0.4.0
-(Phases 1–6: core · Quran text · rule sites · capture · model adapter · CTC evidence)
-**Runs:** five suites, plain Node, no browser, no npm install, works on `file://`
+**Engine:** Salamot Tajweed Engine v0.5.0
+(Phases 1–9: core · text · rule sites · capture · model adapter · CTC evidence ·
+timing · evaluation · Bengali feedback)
+**Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **143 + 91 + 56 + 41 + 50 = 381 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 41 + 50 + 38 + 44 = 464 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
-| `node ste/test/core.test.js` | **143** | the engine contract, the evidence policy, honest refusals |
+| `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
 | `node ste/test/ai.test.js` | **41** | the model adapter, through a faked SDK |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
+| `node ste/test/timing.test.js` | **38** | lengthening against the take's own median, never a constant |
+| `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
 
 Every number below is copied from a run, not typed from memory.
 
@@ -268,6 +271,85 @@ What else the suite pins down:
 - **No learner has seen a finding.** Nothing in STE turns a ratio into advice yet
   (Phase 9), and no rule is `validated` (Phase 10).
 
+## Reproduction
+
+```bash
+node ste/test/core.test.js           # 144 checks
+node ste/test/reference.test.js      # 91 checks
+node ste/test/audio.test.js          # 56 checks — no microphone needed
+node ste/test/ai.test.js             # 41 checks — no SDK key needed
+node ste/test/ctc.test.js            # 50 checks — no model needed
+node ste/test/timing.test.js         # 38 checks — no recording needed
+node ste/test/feedback.test.js       # 44 checks — no learner needed
+node tools/build_ste_words.mjs       # regenerate 6236 / 77448 words
+node tools/build_ste_reference.mjs   # regenerate the 114/6236 reference
+python3 -m http.server 8000          # then open /ste/ste-test.html
+```
+
+No suite needs hardware, an account, a network or a reciter.
+
+## Phases 7–9: timing, evaluation and the words a learner reads
+
+### Timing (`timing.test.js`, 38 checks)
+
+The dangerous mistake in timing is not arithmetic, it is the **unit**. If a madd
+is "240 ms", then a child reciting slowly is told they hold every madd too long,
+and a fast adult is told they cut it short — on correct recitation, every time.
+
+So the test that matters most runs the *same shapes* at two speeds:
+
+| Take | Median short vowel | A two-count madd | A four-count madd | Verdicts |
+|---|---|---|---|---|
+| Slow child | 150 ms | 300 ms | 600 ms | two · four |
+| Fast adult | 70 ms | 140 ms | 280 ms | two · four |
+
+Their absolute durations differ by more than 2×; the counts are identical. A
+fixed constant could not pass this. The module also refuses to measure at all
+when there are fewer than six short vowels, or when the median is implausible
+(below 30 ms or above 400 ms — a segmentation failure, not a reciter's fault),
+and it says which of those happened.
+
+### Evaluation (`core.test.js` + `feedback.test.js`)
+
+`score` is still `null`, `confirmed` is still `0`, and a test fails if either
+changes. What is new is that a finding now carries how strong its evidence is —
+`none`, `placed` (a word, no time), `timed`, `timed-and-measured` — and the
+report counts a measurement on a **validated** rule separately from one on an
+**unvalidated** rule, because those are different claims.
+
+### Bengali feedback (`feedback.test.js`, 44 checks)
+
+The sentences themselves are tested, because a learner cannot audit the numbers
+behind them:
+
+- no line may contain any of seven accusing phrasings, in Bengali or English;
+- that check runs over **string literals in the source**, with comments
+  stripped — an earlier version flagged the header comment that *forbids* the
+  phrasing, which is a lesson about testing comments;
+- every line about a rule carries that rule's status text;
+- a measured value is shown **with** its status, never instead of it;
+- the summary counts `measuredOnUnverifiedRules` and never reports
+  `verified > 0`;
+- the limitations block has at least four entries.
+
+An end-to-end run in jsdom (session → two demo observations → finish) produced:
+
+```
+এই সেশনে 2টি পর্যবেক্ষণ আছে; এর মধ্যে বিশেষজ্ঞ-যাচাই করা কোনো ফল নেই।
+  • সূরা 1 • আয়াত 2 • শব্দ 1 — এখানে প্রত্যাশিত পাঠের সঙ্গে মিল পাওয়া গেছে। (এই নিয়মটি এখনো যাচাই হয়নি।)
+  • সূরা 1 • আয়াত 2 • শব্দ 2 — এখানকার পাঠ নিশ্চিতভাবে বলা যাচ্ছে না। (এই নিয়মটি এখনো যাচাই হয়নি।)
+score: null · scoreStatus: not_available · window errors: none
+```
+
+### Still not done
+
+- **No score, no confirmed verdict, no expert validation.** All 18 rules remain
+  `unverified` / `not_supported`; nothing can be promoted at runtime.
+- **No real recitation has been analysed.** Every number in Phase 6–7 comes from
+  synthetic frames or synthetic vowel spans.
+- **No UI in the main app.** STE is still a separate page and touches nothing in
+  `index.html`, `js/`, `css/` or `quran/`.
+
 ## Full run output
 
 ### `core.test.js`
@@ -421,8 +503,9 @@ What else the suite pins down:
   ✓ an adapter without listen() is refused
   ✓ a model trying to return a score is refused
   ✓ a model trying to return a verdict is refused
-  ✓ timing engine does not invent a ratio
-  ✓ timing engine explains the reference unit
+  ✓ timing engine refuses to measure without a unit
+  ✓ timing engine names the take's own median as the unit
+  ✓ and forbids the constant in its own words
 
 10. evaluation and feedback never accuse
   ✓ evaluation has no score
@@ -442,7 +525,7 @@ What else the suite pins down:
   ✓ a module registration in one engine does not leak
 
 ============================================================
-Phase 1 core tests: 143/143 passed
+Phase 1 core tests: 144/144 passed
 ALL CHECKS PASSED
   ✓ listen() rejects with ai_unavailable
 ```
@@ -770,5 +853,129 @@ ALL CHECKS PASSED
 
 ============================================================
 Phase 6 CTC/evidence tests: 50/50 passed
+ALL CHECKS PASSED
+```
+
+### `timing.test.js`
+
+```
+
+1. the reference unit is the take itself
+  ✓ validate
+  ✓ an odd median
+  ✓ an even median
+  ✓ one long outlier does not move the median
+  ✓ measured
+  ✓ the unit is the take's median short vowel
+  ✓ and it says so in words
+  ✓ two counts
+  ✓ four counts
+  ✓ counts are a real number, not a bucket
+
+2. the SAME recitation at two speeds gets the same verdicts
+  ✓ slow: the two-count is two
+  ✓ fast: the two-count is two
+  ✓ slow: the four-count is four
+  ✓ fast: the four-count is four
+  ✓ their absolute durations differ by more than 2×
+  ✓ yet the counts are the same
+
+3. a lengthening that is genuinely too long is visible
+  ✓ the two-count is two
+  ✓ the six-count is six
+  ✓ 3.3 counts matches no class
+  ✓ and it says how far off it was
+  ✓ the unclear span is counted
+
+4. it refuses when the unit cannot be trusted
+  ✓ too few short vowels: not measured
+  ✓ and the reason names the count
+  ✓ no audio spans at all: not measured
+  ✓ with a reason
+  ✓ an implausible median is refused
+  ✓ and it blames the segmentation, not the reciter
+  ✓ countsFor() needs a real unit
+  ✓ a zero unit gives no counts
+  ✓ a span of zero is not a duration
+  ✓ no millisecond constant is baked in as a lengthening unit
+
+5. the engine reports timing only where the module is registered
+  ✓ registered
+  ✓ and it advertises what it still cannot do
+  ✓ segmentation from audio is not claimed
+
+6. timing never becomes a verdict
+  ✓ a six-count where two were expected is measured
+  ✓ but the result carries no verdict and no score
+  ✓ madd_tabeei is still an unverified rule
+  ✓ a measurement without a time span is still refused
+
+============================================================
+Phase 7 timing tests: 38/38 passed
+ALL CHECKS PASSED
+```
+
+### `feedback.test.js`
+
+```
+
+1. evaluation still invents no score
+  ✓ validate
+  ✓ score is null
+  ✓ score status says so
+  ✓ nothing is confirmed
+  ✓ and the reason is a sentence, not a number
+
+2. evidence strength is classified, not guessed
+  ✓ no evidence
+  ✓ a place with no time
+  ✓ a place with a time span
+  ✓ a time span with a measured value
+  ✓ a zero-length span is not timed
+
+3. a validated measurement and an unvalidated one are counted apart
+  ✓ one measured on a validated rule
+  ✓ one measured on an unverified rule
+  ✓ still no score
+  ✓ the summary counts the unverified measurement
+  ✓ and nothing is called verified
+  ✓ the headline mentions the unverified measurement
+  ✓ the measurement is shown
+  ✓ and the status is shown beside it
+
+4. no learner-facing sentence accuses
+  ✓ case 0 lines do not accuse
+  ✓ case 0 summary does not accuse
+  ✓ case 0 next step does not accuse
+  ✓ case 1 lines do not accuse
+  ✓ case 1 summary does not accuse
+  ✓ case 1 next step does not accuse
+  ✓ case 2 lines do not accuse
+  ✓ case 2 summary does not accuse
+  ✓ case 2 next step does not accuse
+  ✓ case 3 lines do not accuse
+  ✓ case 3 summary does not accuse
+  ✓ case 3 next step does not accuse
+  ✓ the feedback strings never contain "ভুল করেছেন"
+  ✓ the feedback strings never contain "ভুল হয়েছে"
+  ✓ the feedback strings never contain "আপনি ভুল"
+  ✓ the feedback strings never contain "মিস করেছেন"
+  ✓ the feedback strings never contain "you are wrong"
+  ✓ the feedback strings never contain "you made a mistake"
+  ✓ the feedback strings never contain "incorrect"
+
+5. every finding names its rule status
+  ✓ every line carries a status text
+  ✓ no line claims a confirmed difference
+  ✓ the limitations block is long enough to be honest
+
+6. an empty session says nothing rather than something reassuring
+  ✓ no observations, no lines
+  ✓ the summary says the session is empty
+  ✓ the next step asks for a recitation, not a verdict
+  ✓ validate
+
+============================================================
+Phases 8-9 feedback tests: 44/44 passed
 ALL CHECKS PASSED
 ```

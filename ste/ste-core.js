@@ -40,7 +40,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.4.0';
+  var VERSION = '0.5.0';
   var ENGINE_NAME = 'Salamot Tajweed Engine';
 
   /* 38 tokens is the TajweedFormer V4 vocabulary size; recorded here only as a

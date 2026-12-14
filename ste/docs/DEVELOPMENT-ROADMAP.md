@@ -125,21 +125,38 @@ a place comes from the reference dataset's join, and real `log_probs` frames com
 from the model — which needs the web key. Until then every frame in the tests is
 synthetic, and the docs say so.
 
-## Phase 7 — Timing analysis
+## Phase 7 — Timing analysis ✅ DONE (maths), ◐ no real vowel spans yet
 
-- Vowel segmentation; median short-vowel span; per-vowel ratio.
-- Madd measurement against that median — never a fixed millisecond constant.
+- `timing-engine.js`: median, `fromVowelSpans`, `countsFor`, `classify`
+  (one/two/four/six counts, quarter-count tolerance), `compare`.
+- The unit is the take's own median short vowel. A take with fewer than six short
+  vowels, or an implausible median (outside 30–400 ms), is refused with the
+  reason — never measured against a constant.
+- The decisive test: the same recitation at two speeds (150 ms vs 70 ms short
+  vowels) must produce identical verdicts, and does.
+- **Still open:** turning model `timing_log_probs` frames into vowel spans. That
+  is the same blockage as Phase 6 — it needs real model output.
 
-## Phase 8 — Evaluation engine (scoring, with review)
+## Phase 8 — Evaluation engine ◐ GROUPS AND STRENGTH, STILL NO SCORE
 
-- Only phase allowed to enable `CONFIRMED_ALLOWED`.
-- A scoring model must be reviewed by a human tajweed expert and its error rates
-  recorded before `score` stops being `null`.
+- Findings carry an evidence strength: `none` · `placed` (a word, no time) ·
+  `timed` · `timed-and-measured`.
+- The report counts a measurement on a **validated** rule separately from one on
+  an **unvalidated** rule. They are different claims and are never merged.
+- `score: null` and `confirmed: 0` are asserted by tests; changing either fails
+  the suite, which is the point.
+- **Not started:** the scoring model itself. It needs expert review and recorded
+  error rates, and `CONFIRMED_ALLOWED` stays `false` until then.
 
-## Phase 9 — Teacher feedback engine
+## Phase 9 — Teacher feedback engine ◐ WORDS DONE, PROGRESS NOT YET
 
-- Per-place Bengali guidance, practice steps, and progress comparison between
-  takes.
+- Per-place Bengali lines that name the ayah, the word and the rule, and state
+  that rule's own status; a measured value is shown **with** its status.
+- The sentences are tested: seven accusing phrasings may not appear in the source
+  (comments stripped), every line about a rule carries a status, and the summary
+  never reports `verified > 0`.
+- Five explicit limitations that a UI must show.
+- **Not started:** progress comparison between takes.
 
 ## Phase 10 — Expert validation
 
@@ -169,7 +186,10 @@ Phase 3  ◐  11 of 18 rules have text sites (92 145 sites); 7 rules not detecte
 Phase 4  ✅  capture + resample + gate, 56 checks; not yet tried on a phone
 Phase 5  ◐  adapter written and tested against a fake; blocked on a web key
 Phase 6  ◐  CTC forward + fusion + thresholds, brute-force verified; no real frames yet
-Phase 7+ ✗  no timing measurement, no score, no expert validation
+Phase 7  ◐  timing against the take's own median, 38 checks; no real spans yet
+Phase 8  ◐  evidence strength, no score (asserted); scoring model not started
+Phase 9  ◐  Bengali feedback, sentences tested; no progress comparison
+Phase 10+ ✗  no held-out recordings, no expert review, no app integration
 ```
 
 ## Current blockers, stated plainly

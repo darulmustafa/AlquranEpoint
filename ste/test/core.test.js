@@ -72,7 +72,7 @@ load('modules/timing-engine.js');
 load('modules/evaluation-engine.js');
 load('modules/feedback-engine.js');
 const W = sandbox.window;
-ok('STE core loaded', !!W.STE && W.STE.version === '0.4.0');
+ok('STE core loaded', !!W.STE && W.STE.version === '0.5.0');
 ok('reference data loaded', W.STE_REFERENCE && W.STE_REFERENCE.surahs.length === 114);
 ok('rule registry loaded', W.STE_TAJWEED_RULES && W.STE_TAJWEED_RULES.rules.length === 18);
 ok('every module factory present',
@@ -105,7 +105,7 @@ console.log('\n1. engine initialisation and metadata');
 {
   const { engine } = makeEngine();
   ok('create() returns an engine', !!engine && typeof engine.startSession === 'function');
-  eq('version', engine.version, '0.4.0');
+  eq('version', engine.version, '0.5.0');
   const st = engine.status();
   eq('phase is 3 (text analysis added, audio still absent)', st.phase, 3);
   ok('status admits there is no audio analysis', st.audio.analysis === false && st.audio.aiModel === false);
@@ -427,9 +427,13 @@ console.log('\n9. honest stubs');
     ai.validateResult({ wrong: true, evidence: [] }), 'a model may not return a verdict; STE builds feedback from evidence');
 
   const timing = W.STETimingEngine.create({});
-  ok('timing engine does not invent a ratio', timing.compare().ratio === null);
-  ok('timing engine explains the reference unit',
+  // Phase 7 measures, but it refuses without a trusted unit — and it never
+  // falls back to a fixed millisecond constant.
+  const empty = timing.compare();
+  ok('timing engine refuses to measure without a unit', empty.measured === false && !!empty.reason);
+  ok('timing engine names the take\'s own median as the unit',
     /median short-vowel/i.test(timing.describe().unit));
+  ok('and forbids the constant in its own words', /fixed millisecond/i.test(timing.describe().mustNot));
 }
 
 console.log('\n10. evaluation and feedback never accuse');

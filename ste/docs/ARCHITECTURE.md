@@ -1,6 +1,6 @@
-# STE — Architecture (Phase 6)
+# STE — Architecture (Phase 9)
 
-Salamot Tajweed Engine, short **STE**, v0.4.0. A hybrid engine that will read a
+Salamot Tajweed Engine, short **STE**, v0.5.0. A hybrid engine that will read a
 learner's recitation and explain it the way a tajweed teacher would. This
 document describes what exists **today**, not what is planned.
 
@@ -68,10 +68,10 @@ Every design decision below follows from that sentence. Concretely:
           │                 ratio, threshold, status — never a verdict
           │                 ste/modules/ctc-forward.js
           ▼
-  Timing Engine .......... STUB (Phase 7)              · ste/modules/timing-engine.js
+  Timing Engine .......... MEDIANS + COUNTS (Phase 7)  · ste/modules/timing-engine.js
           │
           ▼
-  Evaluation Engine ...... GROUPS, NEVER SCORES (Phase 8) · ste/modules/evaluation-engine.js
+  Evaluation Engine ...... GROUPS + STRENGTH, NO SCORE (8) · ste/modules/evaluation-engine.js
           │
           ▼
   Feedback Engine ........ BENGALI TEXT + LIMITS (Phase 9) · ste/modules/feedback-engine.js

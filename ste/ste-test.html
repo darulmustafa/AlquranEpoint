@@ -109,8 +109,8 @@
 </head>
 <body>
 
-<h1>Salamot Tajweed Engine — Phase 6</h1>
-<p class="sub">টেস্ট পেজ • v0.4.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+<h1>Salamot Tajweed Engine — Phase 7</h1>
+<p class="sub">টেস্ট পেজ • v0.5.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -272,6 +272,22 @@
   </div>
 </div>
 
+<!-- ============ learner feedback ============ -->
+<div class="card">
+  <h2>শিক্ষার্থীর জন্য বাংলা প্রতিক্রিয়া <span class="badge b-warn" id="fbBadge">সেশন শেষ করুন</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    এখানে যা লেখা হয়, ঠিক তেমনই ব্যবহারকারীকে দেখানো হবে — কোনো সংখ্যা নয়, শুধু
+    যা পাওয়া গেছে আর যা <b>এখনো যাচাই হয়নি</b>।
+  </p>
+  <p id="fbHeadline" style="margin:0 0 8px; font-weight:600">—</p>
+  <ul class="site-list" id="fbLines"></ul>
+  <p class="sub" id="fbNext" style="margin:8px 0 0">—</p>
+  <div class="absent">
+    <span>⚠️</span>
+    <div id="fbLimits"><b>সীমাবদ্ধতা।</b> —</div>
+  </div>
+</div>
+
 <!-- ============ report ============ -->
 <div class="card">
   <h2>রিপোর্ট (JSON)</h2>
@@ -408,7 +424,7 @@
   $('loadBadge').className = 'badge b-ok';
   $('stName').textContent = engine.name;
   $('stVersion').textContent = engine.version;
-  $('stPhase').textContent = '6 — টেক্সট, সাইট, মাইক, মডেল সিম ও CTC গণিত (আসল রায় এখনো নেই)';
+  $('stPhase').textContent = '7 — টেক্সট, সাইট, মাইক, মডেল সিম, CTC ও সময়-মাপ (স্কোর এখনো নেই)';
 
   var refSum = ref.summary();
   $('stRef').textContent = refSum.surahCount + ' সূরা • ' + refSum.ayahCount + ' আয়াত • ' +
@@ -570,6 +586,36 @@
       report.evaluation = ev;
       report.feedback = fb;
       $('reportOut').textContent = JSON.stringify(report, null, 2);
+
+      // ---- the learner-facing block ----
+      $('fbBadge').textContent = 'হালনাগাদ';
+      $('fbBadge').className = 'badge b-warn';
+      $('fbHeadline').textContent = fb.summary.headline;
+      var list = $('fbLines');
+      list.innerHTML = '';
+      if (!fb.lines.length) {
+        var li0 = document.createElement('li');
+        li0.className = 'sub';
+        li0.textContent = 'এই সেশনে কোনো কিছু চিহ্নিত হয়নি।';
+        list.appendChild(li0);
+      }
+      fb.lines.forEach(function (l) {
+        var li = document.createElement('li');
+        li.textContent = l.where + ' — ' + l.text;
+        list.appendChild(li);
+      });
+      $('fbNext').textContent = 'পরের ধাপ: ' + fb.nextStep;
+      var lim = $('fbLimits');
+      lim.innerHTML = '<b>সীমাবদ্ধতা।</b>';
+      var ol = document.createElement('ul');
+      ol.style.margin = '4px 0 0'; ol.style.paddingInlineStart = '18px';
+      fb.limitations.forEach(function (t) {
+        var x = document.createElement('li');
+        x.textContent = t;
+        ol.appendChild(x);
+      });
+      lim.appendChild(ol);
+
       log('info', 'সেশন শেষ। score: ' + JSON.stringify(report.score) + ' (' + report.scoreStatus + ')');
       refreshSession();
     } catch (e) {
