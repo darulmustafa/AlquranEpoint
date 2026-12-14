@@ -6,11 +6,12 @@
 
      1. the পারা tab is the default view and lists all 30 paras
      2. every para row shows its real start → end ayah (para 23 = 36:28 → 39:31)
-     3. tapping a para opens the reader with ONLY the ayahs of that para
+     3. tapping a para opens the reader with ONLY the pages of that para
         (not the whole surah — that is the bug that makes para layout useless)
-     4. the ayahs arrive in reading order and carry Bengali translation
-     5. previous/next walks para 1 → 2, not into a surah or a page
-     6. a surah subtitle says which para it belongs to
+     4. the para is printed as MUSHAF PAGES: 15 lines each, first word 36:28,
+        last word 39:31, and no ayah card in sight
+     5. previous/next walks para 23 → 24, not into a surah or a page
+     6. the ভূমিকা (para) rows and the surah subtitle agree on the boundary
 
    Run: cd test && npm i && node para.mainapp.test.js
 */
@@ -59,6 +60,15 @@ w.fetch = (url) => {
   requested.push(url);
   const u = String(url);
   let payload;
+  // The para screen now reads local mushaf page files; serve them from disk.
+  let pm = u.match(/data\/quran\/pages\/(\d+)\.json/);
+  if (pm) {
+    const file = path.join(ROOT, 'data/quran/pages', pm[1] + '.json');
+    if (!fs.existsSync(file)) return Promise.resolve({ ok: false, status: 404 });
+    return Promise.resolve({
+      ok: true, json: () => Promise.resolve(JSON.parse(fs.readFileSync(file, 'utf8')))
+    });
+  }
   let m = u.match(/\/surah\/(\d+)\/editions\//);
   if (m) {
     const n = +m[1];
@@ -85,8 +95,17 @@ w.fetch = (url) => {
   return Promise.resolve({ ok: true, json: () => Promise.resolve({ code: 200, data: payload }) });
 };
 
-for (const f of ['js/quran-structure.js', 'js/tracker.js', 'js/madd.js', 'js/madd/features.js', 'js/app.js']) {
+for (const f of ['js/quran-structure.js', 'data/quran/page-index.js', 'js/tracker.js', 'js/madd.js', 'js/madd/features.js', 'js/app.js']) {
   w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+}
+
+
+// Word shards are loaded by injecting a <script> tag; jsdom will not run it, so
+// pre-load the same globals the browser would get (601 shard-aware pages).
+for (const f of fs.readdirSync(path.join(ROOT, 'data/quran/index'))) {
+  if (!/^words-\d+\.js$/.test(f)) continue;
+  const code = fs.readFileSync(path.join(ROOT, 'data/quran/index', f), 'utf8');
+  w.eval(code.replace(/^window\./, 'window.'));
 }
 
 const doc = w.document;
@@ -117,26 +136,36 @@ const tick = () => new Promise((r) => setTimeout(r, 40));
   check('title says পারা 23', /23/.test(doc.getElementById('readerTitle').textContent),
     doc.getElementById('readerTitle').textContent);
 
-  const cards = [...doc.querySelectorAll('#ayahsContainer .ayah')];
-  const badge = (el) => el.querySelector('.ayah-badge').textContent.trim();
-  check('ayahs rendered', cards.length > 0, cards.length + ' ayahs');
-  check('first ayah is 36:28 (para start, not surah start)', /28$/.test(badge(cards[0])), badge(cards[0]));
-  const lastBadge = badge(cards[cards.length - 1]);
-  check('last ayah is 39:31 (para end)', /31$/.test(lastBadge), lastBadge);
-  check('no ayah from before the para (36:1 must be absent)',
-    !cards.some((c) => /: *1$/.test(badge(c)) && /يس|ইয়াসীন/.test(badge(c) + c.textContent) && /36/.test(badge(c)) && badge(c).indexOf('28') === -1),
-    'found a 36:1 card');
-  check('Bengali translation present on every ayah',
-    cards.every((c) => (c.querySelector('.ayah-trans') || {}).textContent && c.querySelector('.ayah-trans').textContent.trim().length),
-    cards.filter((c) => !c.querySelector('.ayah-trans')).length + ' without translation');
+  // The para screen is the printed mushaf, not ayah cards. Assert against the
+  // WORDS on the page: the first word must be the para's first ayah and the
+  // last word its last ayah.
+  const pages = [...doc.querySelectorAll('#ayahsContainer .mushaf-page')];
+  const words = [...doc.querySelectorAll('#ayahsContainer .mp-w[data-vk]')];
+  const vk = (el) => el.getAttribute('data-vk');
+  check('para rendered as mushaf pages', pages.length === 20, pages.length + ' pages for para 23');
+  check('no ayah cards on the para screen', doc.querySelectorAll('#ayahsContainer .ayah').length === 0,
+    'found ayah cards');
+  check('every page has 15 printed lines',
+    pages.every((p) => p.querySelectorAll('.mp-line').length === 15),
+    pages.map((p) => p.querySelectorAll('.mp-line').length).join(','));
+  check('first word is 36:28 (para start, not surah start)', pages.length && vk(words[0]) === '36:28',
+    vk(words[0]));
+  check('last word is 39:31 (para end)', vk(words[words.length - 1]) === '39:31',
+    vk(words[words.length - 1]));
+  check('no word from before the para (36:1 must be absent)', !words.some((el) => vk(el) === '36:1'),
+    'found 36:1 on the page');
+  check('pages are consecutive and match the printed mushaf',
+    pages.every((p, i) => +p.getAttribute('data-page') === 442 + i),
+    pages.map((p) => p.getAttribute('data-page')).join(','));
 
   console.log('\n3. navigation stays inside paras');
   doc.getElementById('nextBtn').dispatchEvent(new w.Event('click'));
   await tick(); await tick();
   check('next goes to পারা 24', /24/.test(doc.getElementById('readerTitle').textContent),
     doc.getElementById('readerTitle').textContent);
-  const firstOf24 = doc.querySelector('#ayahsContainer .ayah .ayah-badge');
-  check('para 24 starts at 39:32', /32$/.test(firstOf24.textContent.trim()), firstOf24.textContent.trim());
+  const firstWord24 = doc.querySelector('#ayahsContainer .mp-w[data-vk]');
+  check('para 24 starts at 39:32', firstWord24 && firstWord24.getAttribute('data-vk') === '39:32',
+    firstWord24 && firstWord24.getAttribute('data-vk'));
 
   console.log('\n4. a surah knows its para');
   doc.querySelector('[data-view="quran"]').dispatchEvent(new w.Event('click'));
@@ -150,6 +179,12 @@ const tick = () => new Promise((r) => setTimeout(r, 40));
     await tick(); await tick();
     check('Yasin subtitle names its para', /পারা/.test(doc.getElementById('readerSub').textContent),
       doc.getElementById('readerSub').textContent);
+    check('Yasin prints as mushaf pages', !!doc.querySelector('#ayahsContainer .mushaf-page'));
+    check('surah screen carries ayah-wise meaning',
+      doc.querySelectorAll('#ayahsContainer .ayah-card.trans-only').length > 0,
+      'no translation cards');
+    check('surah screen has NO audio tracker',
+      doc.getElementById('trackerBar').hidden === true, 'tracker is visible on the surah screen');
   }
 
   console.log('\n' + (fails ? fails + ' FAILURE(S)' : 'ALL CHECKS PASSED'));

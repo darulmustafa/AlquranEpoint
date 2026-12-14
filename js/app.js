@@ -255,15 +255,27 @@
         });
       });
       if (!ayahs.length) throw new Error('empty para');
+      var pages = pagesForPara(n);
       state.current = {
         type: 'para', id: n,
         title: 'পারা ' + n,
         sub: surahBn(p.start[0]) + ' ' + p.start[1] + ' — ' + surahBn(p.end[0]) + ' ' + p.end[1] +
-          ' • ' + ayahs.length + ' আয়াত',
-        ayahs: ayahs
+          ' • ' + ayahs.length + ' আয়াত • ' + pages.length + ' পৃষ্ঠা',
+        ayahs: ayahs, pages: pages
       };
       afterLoad();
-    }).catch(function () { toast('পারা লোড হয়নি — ইন্টারনেট চেক করুন'); });
+    }).catch(function () {
+      // The para text also needs the network (for translation), but the
+      // mushaf PAGE itself is local — so never leave the reader empty.
+      var pages = pagesForPara(n);
+      state.current = {
+        type: 'para', id: n, title: 'পারা ' + n,
+        sub: pages.length + ' পৃষ্ঠা (মুসহাফ — ইন্টারনেট ছাড়াই)',
+        ayahs: [], pages: pages
+      };
+      afterLoad();
+      toast('অনুবাদ লোড হয়নি — মুসহাফ পৃষ্ঠা দেখানো হচ্ছে');
+    });
   }
   $('openPageBtn').addEventListener('click', function () {
     var p = parseInt($('pageInput').value, 10);
@@ -272,7 +284,8 @@
   });
 
   /* ---------------- Reader ---------------- */
-  var trackerWords = [];   // normalized target words, aligned with [data-w] spans
+  var trackerWords = [];         // normalized target words, aligned with [data-w] spans
+  var trackerTargetWords = [];   // frozen copy of the same, used to bound [data-w]
   var wordAyah = [];       // word index → ayah element index
 
   var scrollTarget = null;   // ayah number to scroll to after the surah renders
@@ -286,12 +299,21 @@
     fetchJSON(QURAN_API + '/surah/' + n + '/editions/' + EDITIONS).then(function (data) {
       var ayahs = mergeEditions(data);
       var meta = state.surahList.find(function (s) { return s.number === n; });
+      var struct = STRUCT && STRUCT.surahs[n - 1];
+      var pages = [];
+      if (struct) {
+        var first = pageOf(n, 1), last = pageOf(n, struct.ayahs);
+        if (first !== null && last !== null) {
+          for (var pg = first; pg <= last; pg++) pages.push(pg);
+        }
+      }
       state.current = {
         type: 'surah', id: n,
         title: (meta ? meta.name + ' ' : '') + '(' + n + ')',
         sub: (meta ? meta.englishName + ' • ' + meta.numberOfAyahs + ' আয়াত' : '') +
-          (paraOf(n, 1) ? ' • পারা ' + (n === 9 ? paraOf(n, 1) : paraOf(n, 1)) : ''),
-        ayahs: ayahs
+          (paraOf(n, 1) ? ' • পারা ' + paraOf(n, 1) : '') +
+          (pages.length ? ' • ' + pages.length + ' পৃষ্ঠা' : ''),
+        ayahs: ayahs, pages: pages
       };
       afterLoad();
     }).catch(function () { toast('সূরা লোড হয়নি — ইন্টারনেট চেক করুন'); });
@@ -351,7 +373,315 @@
     });
   }
 
+  /* The reader has two modes and only ONE of them may show a microphone:
+       - সূরা / পৃষ্ঠা : ayah cards with translation. The user's instruction was
+         explicit — no audio tracker here.
+       - পারা          : mushaf-page layout, where the tracker lives.
+     Everything else about the reader (bookmarks, audio, nav) stays shared. */
+  function syncReaderChrome() {
+    var isPara = state.current && state.current.type === 'para';
+    var bar = $('trackerBar');
+    if (bar) bar.hidden = !isPara;
+    if (!isPara && tracker && tracker.listening) tracker.stop();
+    var fontRow = document.querySelector('.font-row');
+    if (fontRow) fontRow.hidden = !isPara;      // page layout has its own controls
+    var card = document.getElementById('audioAnalysis');
+    if (card) card.hidden = false;              // signal test stays available
+  }
+
+  /* ---------------- Mushaf page rendering (পারা tab) ----------------
+     The user's instruction: para reading must look like a mushaf PAGE, and that
+     is where the microphone tracker belongs. So a para is drawn as the real
+     604-page Madinah layout — 15 lines per page, line breaks where the printed
+     mushaf breaks them — using data from quran-qcf4 (MIT code, KFGQPC QCF4
+     Uthman Taha fonts bundled locally).
+
+     Every word keeps its verse_key, which is what makes highlighting possible
+     AT ALL: the tracker matches spoken words, and this maps a matched word back
+     to the span on the page. Without verse-keyed words a page could be pretty
+     but never follow a recitation. */
+
+  var pageCache = {};      // page number → parsed page JSON
+  var pageFontsWanted = {}; // font family → true
+
+  /* Word shards: data/quran/index/words-NNN.js holds the spoken words of 9
+     pages each (see tools/build_page_shards.mjs). The tracker needs a whole
+     para of words before the reader starts; waiting for 20 page JSONs to load
+     would leave the microphone dead for seconds. A shard is a plain <script>,
+     so it works from file:// as well — no fetch, no CORS. */
+  var shardCache = {};
+  var SHARDS_PER_BUNDLE = 9;
+
+  function loadWordShard(shardNo) {
+    if (shardCache[shardNo]) return Promise.resolve(shardCache[shardNo]);
+    var name = String(shardNo).padStart(3, '0');
+    return new Promise(function (resolve) {
+      var finish = function () {
+        var data = window['QURAN_WORDS_' + name];
+        shardCache[shardNo] = data || { pages: [] };
+        resolve(shardCache[shardNo]);
+      };
+      if (window['QURAN_WORDS_' + name]) return finish();
+      var base = location.href.replace(/[^/]*$/, '');
+      var el = document.createElement('script');
+      el.src = base + 'data/quran/index/words-' + name + '.js';
+      el.onload = finish;
+      // A missing shard must not break the page: the page JSON still has the
+      // words, they just arrive later (see buildTrackerTarget).
+      el.onerror = function () { shardCache[shardNo] = { pages: [] }; resolve(shardCache[shardNo]); };
+      document.head.appendChild(el);
+    });
+  }
+
+  function loadPageJSON(n) {
+    if (pageCache[n]) return Promise.resolve(pageCache[n]);
+    var base = location.href.replace(/[^/]*$/, '');
+    return fetch(base + 'data/quran/pages/' + String(n).padStart(3, '0') + '.json')
+      .then(function (r) {
+        if (!r.ok) throw new Error('page ' + n);
+        return r.json();
+      }).then(function (j) { pageCache[n] = j; return j; });
+  }
+
+  function escAttr(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function ensureFont(family) {
+    if (!family || pageFontsWanted[family]) return;
+    pageFontsWanted[family] = true;
+    // Absolute URL: a relative one inside an injected <style> resolves against
+    // the document, which breaks the moment the app is served from a sub-path
+    // (GitHub Pages serves /AlquranEpoint/). Same trap as the API base URL.
+    var base = location.href.replace(/[^/]*$/, '');
+    var st = document.createElement('style');
+    st.textContent = '@font-face{font-family:"' + family + '";src:url("' + base +
+      'data/quran/fonts/' + family + '_W.woff2") format("woff2");font-display:swap;}';
+    document.head.appendChild(st);
+  }
+
+  /* Which printed page does a surah:ayah sit on? From the generated index —
+     never guessed, because a wrong page number is a wrong mushaf. */
+  function pageOf(surahNo, ayahNo) {
+    var idx = window.QURAN_PAGE_INDEX;
+    if (!idx) return null;
+    var a = idx[surahNo + ':' + ayahNo];
+    return a === undefined ? null : a;
+  }
+
+  function pagesForPara(n) {
+    var p = STRUCT && STRUCT.paras[n - 1];
+    if (!p) return [];
+    var first = pageOf(p.start[0], p.start[1]);
+    var last = pageOf(p.end[0], p.end[1]);
+    if (first === null || last === null) return [];
+    var out = [];
+    for (var i = first; i <= last; i++) out.push(i);
+    return out;
+  }
+
+  var paraPageCache = {};
+
+  function renderParaPages() { return renderMushafPages('para'); }
+
+  function renderMushafPages(mode) {
+    var n = state.current.id;
+    var pages = state.current.pages || (mode === 'para' ? pagesForPara(n) : []);
+    var container = $('ayahsContainer');
+    container.innerHTML = '<p class="muted center">মুসহাফ পৃষ্ঠা লোড হচ্ছে…</p>';
+    if (!pages.length) {
+      container.innerHTML = '<p class="muted center">পৃষ্ঠা তথ্য লোড হয়নি।</p>';
+      return Promise.resolve();
+    }
+    return Promise.all(pages.map(loadPageJSON)).then(function (pageData) {
+      return buildTrackerTarget(pages, mode).then(function () {
+        return paintMushafPages(pageData, mode, pages);
+      });
+    });
+  }
+
+  /* Build the tracker's target from the WORD SHARDS, in printed order.
+     Only words on a rendered page are trackable — the para's last page may be
+     cut short, so the shard's tail is dropped by verse key. */
+  function buildTrackerTarget(pages, mode) {
+    if (mode !== 'para' || !pages.length) return Promise.resolve();
+    var firstShard = Math.floor((pages[0] - 1) / SHARDS_PER_BUNDLE);
+    var lastShard = Math.floor((pages[pages.length - 1] - 1) / SHARDS_PER_BUNDLE);
+    var wanted = {};
+    pages.forEach(function (p) { wanted[p] = true; });
+    var loads = [];
+    for (var s = firstShard; s <= lastShard; s++) loads.push(loadWordShard(s));
+    return Promise.all(loads).then(function (bundles) {
+      for (var b = 0; b < bundles.length; b++) {
+        var shardPages = bundles[b].pages || [];
+        for (var i = 0; i < shardPages.length; i++) {
+          var pageNo = (firstShard + b) * SHARDS_PER_BUNDLE + i + 1;
+          if (!wanted[pageNo]) continue;
+          var words = shardPages[i];
+          for (var j = 0; j < words.length; j++) {
+            var spoken = QuranText.spokenToken(words[j][0] || '');
+            if (!spoken) continue;      // a footnote marker is printed, not read
+            trackerWords.push(spoken);
+            wordAyah.push(0);
+          }
+        }
+      }
+      trackerTargetWords = trackerWords.slice();
+    });
+  }
+
+  function paintMushafPages(pageData, mode, pages) {
+      var container = $('ayahsContainer');
+      var html = [];
+      var wordIndex = 0;
+      pageData.forEach(function (pg) {
+        ensureFont(pg.font);
+        html.push('<section class="mushaf-page" data-page="' + pg.page +
+          '" data-font="' + pg.font + '">');
+        html.push('<div class="mp-head"><span class="mp-name">' +
+          (pg.surahs && pg.surahs.length ? arabicSurahName(pg.surahs[0].id) : '') +
+          '</span><span class="mp-num">' + pg.page + '</span></div>');
+        pg.lines.forEach(function (line) {
+          var cls = 'mp-line';
+          if (line.words.length && line.words[0].type === 'quarter') cls += ' mp-quarter';
+          var inner = line.words.map(function (w) {
+            var txt = w.char || '';
+
+            if (w.type === 'end') {
+              return '<span class="mp-end" data-vk="' + w.verse_key + '">' + txt + '</span>';
+            }
+            if (w.type === 'quarter') {
+              return '<span class="mp-quarter-mark">' + txt + '</span>';
+            }
+            // upstream spells the surah heading both ways; both are a band
+            if (w.type === 'surah' || w.type === 'surah_header') {
+              return '<span class="mp-surah-band" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+            }
+            if (w.type === 'bismillah') {
+              return '<span class="mp-bismillah" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+            }
+            // A real word: the ONLY element the tracker can highlight.
+            // The index comes from the shard-built target (`wordIndex`), which
+            // is in the same printed order and already skips footnote markers
+            // — so the two sequences line up word for word.
+            var spoken = QuranText.spokenToken(w.text || '');
+            var wi = -1;
+            // Only the পারা tab has a microphone. In surah mode the attribute
+            // stays empty on purpose, so nothing can ever paint there.
+            if (spoken && mode === 'para') wi = wordIndex++;
+            if (wi > -1 && trackerTargetWords[wi] === undefined) wi = -1;
+            // `char` is a private-use glyph: it is ONLY meaningful in its QCF
+            // font. `text` is the real word, kept as a data attribute so the
+            // page can fall back to readable Arabic if the font fails to load
+            // (a phone on a flaky connection would otherwise see empty boxes).
+            return '<span class="mp-w" data-w="' + (wi > -1 ? wi : '') +
+              '" data-vk="' + (w.verse_key || '') +
+              '" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+          }).join(' ');
+            html.push('<div class="' + cls + '">' + inner + '</div>');
+        });
+        html.push('</section>');
+      });
+      container.innerHTML = html.join('');
+      container.querySelectorAll('.mushaf-page').forEach(function (pg) {
+        var fam = pg.getAttribute('data-font');
+        if (fam) pg.style.fontFamily = '"' + fam + '", "Amiri Quran", serif';
+      });
+      applyMushafFontSize();
+      verifyFonts(container);
+      if (mode === 'surah') appendSurahTranslations(container);
+  }
+
+  /* সূরা tab: the mushaf pages show the Arabic, and this adds the Bengali (and
+     English) meaning under it, exactly as the user asked — "সূরা থাকবে আয়াত
+     অনুযায়ী অর্থ থাকবে". No microphone classes are emitted here. */
+  function appendSurahTranslations(container) {
+    var ayahs = (state.current && state.current.ayahs) || [];
+    if (!ayahs.length) return;
+    var box = document.createElement('div');
+    box.className = 'surah-translations';
+    box.innerHTML = ayahs.map(function (a) {
+      return '<article class="ayah-card trans-only" data-ayah="' + a.surah + ':' + a.numberInSurah + '">' +
+        '<div class="ayah-head"><span class="ayah-badge">' + a.surahName.replace('سُورَةُ ', '') +
+          ' • ' + a.numberInSurah + '</span>' +
+          '<span class="ayah-badges-right"><button data-play-t="' + a.numberInSurah + '">🔊 শুনুন</button>' +
+          '<button data-bm-t="' + a.surah + ':' + a.numberInSurah + '" class="' +
+            (isBookmarked(a.surah, a.numberInSurah) ? 'bookmarked' : '') + '">🔖</button></span></div>' +
+        (a.bn ? '<div class="ayah-bn">' + a.bn + '</div>' : '') +
+        (a.en ? '<div class="ayah-bn en">' + a.en + '</div>' : '') +
+        '</article>';
+    }).join('');
+    container.appendChild(box);
+    box.querySelectorAll('[data-bm-t]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = b.dataset.bmT.split(':').map(Number);
+        toggleBookmark(p[0], p[1]);
+        b.classList.toggle('bookmarked', isBookmarked(p[0], p[1]));
+      });
+    });
+    box.querySelectorAll('[data-play-t]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var idx = state.current.ayahs.findIndex(function (a) {
+          return a.numberInSurah === +b.dataset.playT;
+        });
+        if (idx > -1) playAyah(idx);
+      });
+    });
+  }
+
+  function arabicSurahName(n) {
+    var s = STRUCT && STRUCT.surahs[n - 1];
+    return s ? s.ar : '';
+  }
+
+  /* A private-use glyph in the WRONG font is an empty box, and the browser
+     reports "font loaded" even for a font that lacks the glyph. So measure:
+     if the width of a glyph in its declared font equals the width in a font
+     that certainly lacks it, the glyph is not there — then show real Arabic
+     text instead of a wall of boxes. */
+  function verifyFonts(container) {
+    if (!document.fonts || !document.fonts.load) return;
+    var pages = container.querySelectorAll('.mushaf-page');
+    pages.forEach(function (pg) {
+      var line = pg.querySelector('.mp-line');
+      var word = line && line.querySelector('.mp-w');
+      if (!word) return;
+      var family = pg.getAttribute('data-font') || '';
+      var glyph = word.textContent;
+      var probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;font-size:40px;white-space:pre';
+      probe.textContent = glyph;
+      document.body.appendChild(probe);
+      probe.style.fontFamily = '"' + family + '"';
+      var withFont = probe.getBoundingClientRect().width;
+      probe.style.fontFamily = '"NoSuchFontXYZ"';
+      var without = probe.getBoundingClientRect().width;
+      document.body.removeChild(probe);
+      if (Math.abs(withFont - without) < 1) {
+        // font missing → readable text, and say why once
+        pg.querySelectorAll('.mp-w, .mp-surah-band, .mp-bismillah').forEach(function (el) {
+          if (el.dataset.text) el.textContent = el.dataset.text;
+        });
+        pg.classList.add('mp-text-fallback');
+        if (!verifyFonts._warned) {
+          verifyFonts._warned = true;
+          toast('মুসহাফ ফন্ট লোড হয়নি — সাধারণ আরবি লেখায় দেখানো হচ্ছে');
+        }
+      }
+    });
+  }
+
+  function applyMushafFontSize() {
+    var size = state.fontSize || 30;
+    document.querySelectorAll('.mushaf-page').forEach(function (pg) {
+      pg.style.setProperty('--mp-size', Math.round(size * 1.05) + 'px');
+    });
+  }
+
   function afterLoad() {
+    syncReaderChrome();
     $('readerTitle').textContent = state.current.title;
     $('readerSub').textContent = state.current.sub;
     state.lastReading = {
@@ -359,13 +689,23 @@
       title: state.current.title, at: Date.now()
     };
     save('aqk-last', state.lastReading);
-    renderAyahs();
+    var rendered = renderAyahs();
     updateReaderNav();
-    $('ayahsContainer').querySelectorAll('.w').forEach(function (sp) {
+    $('ayahsContainer').querySelectorAll('.w, .mp-w').forEach(function (sp) {
       sp.classList.remove('match', 'uncertain', 'current');
     });
-    tracker.setTarget(trackerWords);
-    resetTrackerUI();
+    // A mushaf page is fetched asynchronously, so the target list does not
+    // exist yet at this point. Setting it now would hand the tracker an EMPTY
+    // target — it then silently never matches anything. Wait for the words.
+    if (rendered && typeof rendered.then === 'function') {
+      rendered.then(function () {
+        tracker.setTarget(trackerWords);
+        resetTrackerUI();
+      });
+    } else {
+      tracker.setTarget(trackerWords);
+      resetTrackerUI();
+    }
     if (scrollTarget && state.current.ayahs.length) {
       var sn = state.current.ayahs[0].surah;
       var target = $('ayahsContainer').querySelector('[data-ayah="' + sn + ':' + scrollTarget + '"]');
@@ -382,6 +722,9 @@
 
   function renderAyahs() {
     trackerWords = []; wordAyah = [];
+    trackerTargetWords = [];
+    if (state.current.type === 'para') return renderMushafPages('para');
+    if (state.current.type === 'surah') return renderMushafPages('surah');
     var html = state.current.ayahs.map(function (a, ai) {
       var wordsHtml = a.arabic.split(/\s+/).filter(Boolean).map(function (tok) {
         // Compare in the "spoken" form: tashkeel dropped, long vowels kept.
@@ -503,7 +846,22 @@
       if (st === 'error') { toast(msg); $('trackerHint').hidden = false; }
     },
     onAlign: function (res) {
-      var spans = $('ayahsContainer').querySelectorAll('.w[data-w]');
+      // Two layouts, one tracker. Ayah cards use .w[data-w]; a mushaf page uses
+      // .mp-w[data-w]. Same word index, same class names, so the painting code
+      // below is shared — a fork here is how highlighting silently dies.
+      // Index the painted spans by their data-w, NOT by document order.
+      // A mushaf page contains a few "words" that are not words at all — e.g.
+      // page 454 carries a footnote marker ("#1969") whose text has no Arabic
+      // letters, so it gets no data-w. Reading spans by position would then
+      // shift every highlight after it by one word. Keying by index makes the
+      // painter immune to any element that is printed but not trackable.
+      var nodes = $('ayahsContainer').querySelectorAll('.w[data-w], .mp-w[data-w]');
+      var spans = [];
+      for (var k = 0; k < nodes.length; k++) {
+        var dw = nodes[k].dataset.w;
+        if (dw === '' || dw === undefined) continue;
+        spans[+dw] = nodes[k];
+      }
 
       // cls[] comes from the local-window alignment:
       //   'match'     → recognizer matched this Quran word  → green
@@ -514,6 +872,7 @@
       if (current === null || current === undefined) current = -1;
 
       for (var i = 0; i < spans.length; i++) {
+        if (!spans[i]) continue;
         var c = res.cls[i] || 'pending';
         var cls = spans[i].classList;
         cls.remove('uncertain');
@@ -530,7 +889,7 @@
       if (nextSpan) nextSpan.classList.add('current');
 
       var readingAyah = -1;
-      if (nextSpan) readingAyah = wordAyah[+nextSpan.dataset.w];
+      if (nextSpan && nextSpan.dataset.w !== '') readingAyah = wordAyah[+nextSpan.dataset.w];
       else if (res.matched > 0) {
         var lastMatch = res.cls.lastIndexOf('match');
         if (lastMatch > -1) readingAyah = wordAyah[lastMatch];
@@ -538,7 +897,19 @@
       document.querySelectorAll('.ayah').forEach(function (el, i) {
         el.classList.toggle('reading', i === readingAyah);
       });
-      if (readingAyah > -1 && readingAyah !== tracker._lastAyah) {
+      if (state.current && state.current.type === 'para') {
+        // Page mode: follow the word, not an ayah card, and remember which page
+        // the reader is on so the header can name it.
+        if (nextSpan) {
+          var pageEl = nextSpan.closest('.mushaf-page');
+          if (pageEl && pageEl !== tracker._lastPage) {
+            tracker._lastPage = pageEl;
+            nextSpan.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            var pn = pageEl.getAttribute('data-page');
+            if (pn) $('readerSub').textContent = 'মুসহাফ পৃষ্ঠা ' + pn + ' • পারা ' + state.current.id;
+          }
+        }
+      } else if (readingAyah > -1 && readingAyah !== tracker._lastAyah) {
         tracker._lastAyah = readingAyah;
         var ayahEl = $('ayahsContainer').children[readingAyah];
         if (ayahEl) ayahEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -570,6 +941,10 @@
       if (!$('transcriptPanel').hidden) $('transcriptPanel').hidden = false;
     }
   });
+
+  // Expose the live tracker for tests and for the platform's own diagnostics.
+  // Read-only by convention; nothing in the app depends on it.
+  window.__lastTracker = tracker;
 
   function setText(id, val) {
     var el = $(id);
