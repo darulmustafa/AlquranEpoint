@@ -1,5 +1,5 @@
 /**
- * ste/ste-core.js — Salamot Tajweed Engine, Phase 1 core.
+ * ste/ste-core.js — Salamot Tajweed Engine core (Phase 1 engine + Phase 3 text analysis).
  *
  * WHAT THIS IS
  *   A controller. It owns sessions, collects observations from whatever produced
@@ -24,13 +24,23 @@
  *   downgrading it to 'uncertain' would hide a bug in a caller, so we refuse and
  *   say why. A caller that really means "unsure" can add ObservStatus.UNCERTAIN.
  *
+ * TEXT ANALYSIS (Phase 3) AND WHY IT IS NOT A FINDING
+ *   `analyseText()` asks the registered rule-sites module where a rule applies
+ *   in the printed text. That is a fact about the mushaf, so it is returned as
+ *   `text` sites with no audio time. The engine does NOT turn those sites into
+ *   observations: an observation says what a reciter DID, and no reciter has
+ *   been heard yet. To make the difference impossible to miss, every site is
+ *   returned with audio:null, source:'rule_engine', textOnly:true, and the
+ *   evidence policy still refuses a 'possible_issue' without a time span — so a
+ *   caller cannot smuggle a text site into a result by accident.
+ *
  * NO GLOBAL SIDE EFFECTS: the file only defines window.STE (or module.exports in
  * Node). It starts no microphone and touches no DOM.
  */
 (function (root) {
   'use strict';
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
   var ENGINE_NAME = 'Salamot Tajweed Engine';
 
   /* 38 tokens is the TajweedFormer V4 vocabulary size; recorded here only as a
@@ -212,7 +222,10 @@
         name: mod.name || mod.id,
         version: mod.version || '0.0.0',
         phase: isFiniteNumber(mod.phase) ? mod.phase : null,
-        status: mod.status || 'registered',
+        // A module may expose a status() METHOD; that must never become the
+        // record's status string (Phase 1 shipped that bug and the test page
+        // printed the function body into the table).
+        status: typeof mod.status === 'string' ? mod.status : 'registered',
         capabilities: (mod.capabilities || []).slice(),
         registeredAt: Date.now(),
         impl: mod
@@ -565,13 +578,79 @@
       return had;
     }
 
+    /* ---- text analysis (Phase 2/3) ---- */
+    /* Where does a tajweed rule apply in the TEXT of this ayah? This is the one
+       place the engine reads the mushaf through its modules. Everything it
+       returns is a site in the text; nothing here has heard a voice.
+
+       Rules whose registry status is not_supported are dropped, and rules that
+       are unverified are flagged, so a caller can never present a text site for
+       a rule this project does not actually implement as if it were checked. */
+    function analyseText(surah, ayah) {
+      var store = modules['ayah-store'] && modules['ayah-store'].impl;
+      var scanner = modules['rule-sites'] && modules['rule-sites'].impl;
+      if (!store || !scanner) {
+        throw SteError(ErrorCode.MODULE_NOT_FOUND,
+          'text analysis needs the ayah-store and rule-sites modules');
+      }
+      if (catalogue) {
+        var cat = catalogue.surahs[surah];
+        if (!cat) throw SteError(ErrorCode.INVALID_SURAH, 'surah ' + surah + ' does not exist');
+        if (!isFiniteNumber(ayah) || ayah < 1 || ayah > cat.ayahCount) {
+          throw SteError(ErrorCode.INVALID_AYAH,
+            'surah ' + surah + ' has ' + cat.ayahCount + ' ayahs, ayah ' + ayah + ' does not exist');
+        }
+      }
+      var words = store.words(surah, ayah);
+      if (!words) {
+        throw SteError(ErrorCode.INVALID_AYAH, 'no words for ' + surah + ':' + ayah);
+      }
+      var scan = scanner.scanAyah(words, { surah: surah, ayah: ayah });
+      var rulesMod = modules['tajweed-rules'] && modules['tajweed-rules'].impl;
+
+      var sites = [];
+      var dropped = [];
+      scan.sites.forEach(function (site) {
+        var status = rulesMod ? rulesMod.statusOf(site.rule_id) : null;
+        if (status === RULE_VALIDATION.NOT_SUPPORTED) { dropped.push(site.rule_id); return; }
+        sites.push({
+          ruleId: site.rule_id,
+          ruleStatus: status,
+          surah: surah,
+          ayah: ayah,
+          wordIndex: site.wordIndex,
+          wordText: site.wordText,
+          letter: site.letter,
+          reason: site.reason,
+          source: OBSERVATION_SOURCE.RULE_ENGINE,
+          textOnly: true,
+          audio: null
+        });
+      });
+
+      return {
+        surah: surah,
+        ayah: ayah,
+        words: words.length,
+        letters: scan.letters,
+        sites: sites,
+        droppedNotSupported: dropped,
+        countsByRule: sites.reduce(function (acc, s) {
+          acc[s.ruleId] = (acc[s.ruleId] || 0) + 1;
+          return acc;
+        }, {}),
+        isAudioEvidence: false,
+        note: 'Text sites only: no recitation was heard, so none of these is a judgement.'
+      };
+    }
+
     /* ---- engine metadata ---- */
     function status() {
       var s = session;
       return {
         name: ENGINE_NAME,
         version: VERSION,
-        phase: 1,
+        phase: 3,
         quranReference: catalogue
           ? { surahCount: catalogue.surahCount, ayahCount: catalogue.ayahCount, edition: catalogue.edition }
           : null,
@@ -604,6 +683,7 @@
       finishSession: finishSession,
       getActiveSession: getActiveSession,
       resetSession: resetSession,
+      analyseText: analyseText,
       // constants, frozen so a caller cannot edit the vocabulary
       ObservationStatus: OBSERVATION_STATUS,
       ObservationSource: OBSERVATION_SOURCE,

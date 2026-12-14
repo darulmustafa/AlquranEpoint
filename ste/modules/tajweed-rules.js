@@ -129,6 +129,10 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { create: create };
   } else {
-    root.STEWajweedRules = { create: create };
+    root.STETajweedRules = { create: create };
+    // Phase 1 shipped this module under the (misspelled) global
+    // STEWajweedRules. Keep the old name as an alias so an older page that
+    // loads only this file does not break, but new code uses STETajweedRules.
+    root.STEWajweedRules = root.STETajweedRules;
   }
 })(typeof window !== 'undefined' ? window : this);

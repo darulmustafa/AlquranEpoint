@@ -1,4 +1,4 @@
-# STE — Module Interfaces (Phase 1)
+# STE — Module Interfaces (Phase 3)
 
 Every module is a factory: `Module.create(options) → moduleObject`. `options`
 always accepts `makeError` (the core's `SteError`) so failures carry a code.
@@ -19,7 +19,8 @@ A module that the core registers must expose at least:
 ```
 
 `status` is not decoration: the test page renders it, and `not_implemented`
-modules are shown in warning colour. A module may not claim `ready` in Phase 1.
+modules are shown in warning colour. A module claims `ready` only when a test in
+`ste/test/` proves what it claims.
 
 ---
 
@@ -28,7 +29,7 @@ modules are shown in warning colour. A module may not claim `ready` in Phase 1.
 ```js
 STE.create(options?) → engine
 STE.buildReferenceCatalogue(quranStruct) → catalogue
-STE.version === '0.1.0'
+STE.version === '0.2.0'
 STE.ObservationStatus / ObservationSource / RuleValidation / ErrorCode
 ```
 
@@ -51,6 +52,26 @@ numbers are checked on `startSession()` and on every `addObservation()`.
 | `finishSession(note?)` | closes, returns the report; a second call throws `session_closed` |
 | `getActiveSession()` | a copy, or `null` |
 | `resetSession()` | discards the session, returns the id it dropped |
+| `analyseText(surah, ayah)` | rule sites in the TEXT of an ayah; needs the `ayah-store` and `rule-sites` modules; throws `module_not_found` / `invalid_surah` / `invalid_ayah` |
+
+### analyseText() result
+
+```js
+{
+  surah, ayah, words: 4, letters: 19,
+  sites: [ { ruleId, ruleStatus, surah, ayah, wordIndex, wordText, letter,
+             reason, source: 'rule_engine', textOnly: true, audio: null } ],
+  droppedNotSupported: [],       // rules whose registry status is not_supported
+  countsByRule: { madd_tabeei: 1, … },
+  isAudioEvidence: false,
+  note: 'Text sites only: no recitation was heard, so none of these is a judgement.'
+}
+```
+
+`analyseText()` is the **only** way text reaches the engine. It never adds an
+observation; a caller that wants to record a site as context must call
+`addObservation()` with `status: 'uncertain'`, and the evidence policy will still
+refuse `possible_issue` (no time span). Tested in `reference.test.js` §8.
 
 Events: `module:registered` · `module:status` · `engine:registration_closed` ·
 `session:started` · `session:finished` · `session:reset` · `observation:added` ·
@@ -86,7 +107,7 @@ For `possible_issue` the evidence rules in ARCHITECTURE.md §4 apply, and
   reportVersion: 1,
   engine: { name, version },
   session: { id, surah, ayah, ayahEnd, startedAt, endedAt, durationMs, demo, note },
-  score: null,                  // ALWAYS null in Phase 1
+  score: null,                  // ALWAYS null (no reviewed scoring model)
   scoreStatus: 'not_available',
   scoreReason: '...',
   summary: { observations, byStatus, bySource, byRule },
@@ -100,23 +121,85 @@ For `possible_issue` the evidence rules in ARCHITECTURE.md §4 apply, and
 
 ## modules/quran-reference.js — `STEQuranReference`
 
-`STEQuranReference.create({ data, makeError })`
+`STEQuranReference.create({ data, makeError, store?, ruleSites? })`
+
+`store` is a `STEAyahStore` and `ruleSites` a `STERuleSites`. Both are optional:
+without them the module degrades to metadata-only and reports `metadata_only` /
+`hasText: false` instead of throwing.
 
 | Method | Returns |
 |---|---|
-| `summary()` | `{surahCount:114, ayahCount:6236, edition, counting, source, generatedAt, textIncluded:false}` |
+| `summary()` | `{surahCount, ayahCount, edition, counting, source, generatedAt, textIncluded, wordCount, textSource, ruleSitesIncluded}` |
 | `getSurah(n)` | copy of `{n, ar, bn, ayahs, page, juz}` or `null` |
 | `getAyahCount(n)` | number or `null` |
 | `isValidSurah(n)` / `isValidAyah(s,a)` | boolean |
-| `locate(s,a)` | `{surah, ayah, nameArabic, nameBengali, ayahCount, page, juz}`; throws `invalid_ayah` |
+| `locate(s,a)` | `{surah, ayah, nameArabic, nameBengali, ayahCount, page, juz, words}`; throws `invalid_ayah` |
+| `words(s,a)` | array of the ayah's words in mushaf order, or `null` |
+| `text(s,a)` | the ayah as one space-joined string, or `null` |
+| `ruleSites(s,a)` | `{ayah, words, letters, sites[]}` or `null` |
 | `ayahKeys()` | 6236 strings, mushaf order |
-| `notProvided` | `['arabic-text','word-split','phoneme-map','rule-locations']` |
+| `status` | `metadata_only` · `text_only` · `text_and_rule_sites` |
+| `notProvided` | always includes `phoneme-ids`, `audio-timing`, `performed-tajweed` |
 
-The module refuses to construct itself unless the data is exactly 114/6236.
+The module refuses to construct itself unless the data is exactly 114/6236, and
+`validate()` also checks 77448 words when a store is attached.
 
 ---
 
-## modules/tajweed-rules.js — `STEWajweedRules`
+## modules/arabic-text.js — `STEArabicText`
+
+| Method | Returns |
+|---|---|
+| `segments(word)` | `[{ letter, marks, harakah, tanween, saakin, shadda, raw, index, baseLetter, isMaddLetter, isGhunnahLetter, isQalqalahLetter, isThroatLetter, isIdghamLetter, isIkhfaLetter, voweled }]` |
+| `stripMarks(text)` | the letters only |
+| `joinAcrossBoundary(prev, next)` | the joined view the noon/meem rules need |
+| `tables` | `{ madd, ghunnah, qalqalah, throat, idgham, ikhfa }` — the documented letter lists |
+| `validate()` | `true` or a reason string |
+
+This module **never** decides that a rule applies; it only reports what each
+letter carries. It declares `audio-alignment` in `notImplemented`.
+
+---
+
+## modules/ayah-store.js — `STEAyahStore`
+
+`STEAyahStore.create({ data })` where `data` is `window.STE_WORDS`.
+
+| Method | Returns |
+|---|---|
+| `words(s, a)` | a **copy** of the ayah's words, or `null` |
+| `hasAyah(s, a)` | boolean |
+| `wordCount(s, a)` | number or `null` |
+| `ayahCount()` / `totalWords()` | 6236 / 77448 |
+| `meta()` | a copy of the generated metadata (source, tashkeel counts) |
+| `validate()` | `true` or a reason string; throws `invalid_engine` if the data is not 6236 ayahs |
+
+---
+
+## modules/rule-sites.js — `STERuleSites`
+
+`STERuleSites.create({ arabic })`
+
+| Method | Returns |
+|---|---|
+| `scanAyah(words, {surah, ayah})` | `{ayah, words, letters, sites[]}` |
+| `scanSurah(surah, wordsFor, {from,to})` | per-rule totals; stops at 20 000 sites |
+| `classifyAfterNoon(seg)` / `classifyAfterMeem(seg)` | the rule that follows, or `null` |
+| `validate()` | `true` or a reason string |
+
+Site shape: `{ rule_id, surah, ayah, wordIndex, letterIndexInWord, wordText,
+letter, reason, audio: null, source: 'rule_engine', textOnly: true, … }`
+
+Rules detected (11): `noon_sakinah_izhar|idgham|ikhfa|iqlab`,
+`meem_sakinah_izhar|idgham|ikhfa`, `madd_tabeei`, `qalqalah_kubra`,
+`ghunnah_mushaddadah`, `shadda_gemination`.
+
+`notImplemented`: `madd-muttasil`, `madd-arid`, `ra-tafkheem`, `lam-jalalah`,
+`waqf-ibtida`, `ANY audio comparison`.
+
+---
+
+## modules/tajweed-rules.js — `STETajweedRules`
 
 | Method | Notes |
 |---|---|
@@ -124,7 +207,7 @@ The module refuses to construct itself unless the data is exactly 114/6236.
 | `list({category?, validationStatus?, method?})` | rule ids |
 | `byMethod()` | `{ method: [ruleId…] }` |
 | `summary()` | counts by status, by method, by category |
-| `evaluate()` | **always** `{findings: [], evaluated: false, reason}` in Phase 1 |
+| `evaluate()` | **always** `{findings: [], evaluated: false, reason}` — there is no audio |
 | `setValidationStatus()` | **always throws** — promotion needs a measurement + review |
 
 Rule record: `rule_id, rule_name, arabic_name, category, description_bn,

@@ -182,6 +182,24 @@
       example_ref: '1:7'
     },
     {
+      rule_id: 'meem_sakinah_izhar',
+      rule_name: 'Clear articulation of meem sakinah',
+      arabic_name: 'إظهار الميم',
+      category: 'meem_sakinah',
+      description_bn: 'মীম সাকিনের পরে م ও ب ছাড়া অন্য কোনো হরফ এলে মীম স্পষ্টভাবে পড়তে হয়, গুন্নাহ ছাড়া।',
+      description_en:
+        'A meem sakinah followed by any letter except م or ب is pronounced clearly, without ghunnah.',
+      applicable_conditions: ['meem sakinah', 'next letter is neither م nor ب'],
+      expected_pronunciation: 'clear meem, no ghunnah',
+      validation_method: 'phoneme_sequence',
+      supported_ai_features: ['log_probs', 'attr_ghunna'],
+      validation_status: 'unverified',
+      expert_review_status: 'none',
+      notes:
+        'Added in Phase 3: the text scanner already finds these sites (6400 in the mushaf), but the registry had no entry, so an engine-level rule filter would have silently dropped a rule that is actually implemented in the text.',
+      example_ref: '1:2'
+    },
+    {
       rule_id: 'meem_sakinah_idgham',
       rule_name: 'Merging of meem sakinah',
       arabic_name: 'إدغام الميم',

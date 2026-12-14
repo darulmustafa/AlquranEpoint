@@ -72,11 +72,11 @@ load('modules/timing-engine.js');
 load('modules/evaluation-engine.js');
 load('modules/feedback-engine.js');
 const W = sandbox.window;
-ok('STE core loaded', !!W.STE && W.STE.version === '0.1.0');
+ok('STE core loaded', !!W.STE && W.STE.version === '0.2.0');
 ok('reference data loaded', W.STE_REFERENCE && W.STE_REFERENCE.surahs.length === 114);
-ok('rule registry loaded', W.STE_TAJWEED_RULES && W.STE_TAJWEED_RULES.rules.length === 17);
+ok('rule registry loaded', W.STE_TAJWEED_RULES && W.STE_TAJWEED_RULES.rules.length === 18);
 ok('every module factory present',
-  ['STEQuranReference', 'STEWajweedRules', 'STEAudioEngine', 'STEAiAdapter',
+  ['STEQuranReference', 'STETajweedRules', 'STEAudioEngine', 'STEAiAdapter',
     'STETimingEngine', 'STEEvaluationEngine', 'STEFeedbackEngine']
     .every((k) => typeof W[k] === 'object' && typeof W[k].create === 'function'));
 
@@ -95,7 +95,7 @@ function makeEngine(opts) {
     catalogue: W.STE.buildReferenceCatalogue(STRUCT)
   });
   const ref = W.STEQuranReference.create({ data: W.STE_REFERENCE, makeError: W.STE.SteError });
-  const rules = W.STEWajweedRules.create({ registry: W.STE_TAJWEED_RULES, makeError: W.STE.SteError });
+  const rules = W.STETajweedRules.create({ registry: W.STE_TAJWEED_RULES, makeError: W.STE.SteError });
   engine.registerModule(ref);
   engine.registerModule(rules);
   return { engine, ref, rules };
@@ -105,9 +105,9 @@ console.log('\n1. engine initialisation and metadata');
 {
   const { engine } = makeEngine();
   ok('create() returns an engine', !!engine && typeof engine.startSession === 'function');
-  eq('version', engine.version, '0.1.0');
+  eq('version', engine.version, '0.2.0');
   const st = engine.status();
-  eq('phase is 1', st.phase, 1);
+  eq('phase is 3 (text analysis added, audio still absent)', st.phase, 3);
   ok('status admits there is no audio analysis', st.audio.analysis === false && st.audio.aiModel === false);
   ok('status admits there is no score', st.scoring.available === false && st.scoring.status === 'not_available');
   eq('reference counts come through', [st.quranReference.surahCount, st.quranReference.ayahCount], [114, 6236]);
@@ -118,7 +118,11 @@ console.log('\n2. module registration');
   const { engine } = makeEngine();
   const mods = engine.getModules().map((m) => m.id);
   eq('two modules registered', mods, ['quran-reference', 'tajweed-rules']);
-  ok('getModule returns by id', engine.getModule('quran-reference').name === 'Quran Reference (metadata)');
+  ok('getModule returns by id', engine.getModule('quran-reference').name === 'Quran Reference');
+  // a module that exposes status() as a method must not leak the function
+  ok('a status method never becomes the record status',
+    typeof engine.getModule('quran-reference').status === 'string');
+  ok('metadata-only reference says so', engine.getModule('quran-reference').status === 'metadata_only');
   ok('getModule returns null for unknown', engine.getModule('nope') === null);
 
   // duplicate
@@ -344,14 +348,19 @@ console.log('\n7. Quran reference module');
   eq('locate gives the page from the mushaf index', typeof loc.page, 'number');
   throwsWith('locate refuses a bad place', () => ref.locate(36, 84), 'invalid_ayah');
   ok('the module declares what it does not provide',
-    ref.notProvided.indexOf('phoneme-map') > -1 && ref.notProvided.indexOf('arabic-text') > -1);
+    ref.notProvided.indexOf('phoneme-ids') > -1 &&
+    ref.notProvided.indexOf('performed-tajweed') > -1);
+  // with no word data attached it must not pretend it has text
+  eq('no text without the word data', [ref.hasText, ref.words(1, 1), ref.text(1, 1)], [false, null, null]);
+  eq('status is metadata_only', ref.status, 'metadata_only');
 }
 
 console.log('\n8. tajweed rule registry');
 {
   const { rules } = makeEngine();
   const sum = rules.summary();
-  eq('17 rules', sum.rules, 17);
+  eq('18 rules', sum.rules, 18);
+  eq('16 unverified + 2 not_supported', [sum.byStatus.unverified, sum.byStatus.not_supported], [16, 2]);
   ok('no rule is validated in Phase 1', !sum.byStatus.validated,
     JSON.stringify(sum.byStatus));
   ok('statuses only use the documented vocabulary',
@@ -368,6 +377,13 @@ console.log('\n8. tajweed rule registry');
   throwsWith('a rule cannot be promoted at runtime',
     () => rules.setValidationStatus('ghunnah_mushaddadah', 'validated'), 'module_invalid');
   eq('rules can be filtered by category', rules.list({ category: 'madd' }).length, 3);
+  // every rule the text scanner can emit must exist in the registry, or the
+  // engine-level filter would silently drop a real rule
+  const scannerRules = ['shadda_gemination', 'madd_tabeei', 'meem_sakinah_izhar',
+    'noon_sakinah_izhar', 'ghunnah_mushaddadah', 'noon_sakinah_ikhfa',
+    'noon_sakinah_idgham', 'meem_sakinah_ikhfa', 'meem_sakinah_idgham',
+    'noon_sakinah_iqlab', 'qalqalah_kubra'];
+  eq('every scanned rule is in the registry', scannerRules.filter((r) => !rules.hasRule(r)), []);
   ok('byMethod groups the rules', Object.keys(rules.byMethod()).length >= 3);
   const ev = rules.evaluate();
   ok('evaluate() returns no findings and says why',

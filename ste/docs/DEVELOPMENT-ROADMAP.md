@@ -22,31 +22,51 @@ with nothing behind them.
 
 ---
 
-## Phase 2 — Quran reference engine (word + phoneme)
+## Phase 2 — Quran reference engine (word level) ✅ DONE (text) · phonemes still open
 
 Goal: every ayah addressable word by word, with vowels marked, ready to map to
 phonemes.
 
-- Source decision is the gating item. Needs a *licensed* word-by-word dataset
-  (candidate: the Quran Lab reference dataset, whose units already line up with
-  the model the adapter targets). **Nothing gets typed from memory.**
-- Add `wordIndex`, `wordText`, `vowelPattern`, `isMaddLetter`, `isGhunnahLetter`
-  per word.
-- Extend `quran-reference.js`: `words(surah, ayah)`, `phonemes(surah, ayah)`.
-- Tests: 6236 ayahs all resolvable; word counts monotonic; every madd letter
-  flagged where the text has one.
+**Source decision — resolved without a new licence.** The repository already
+ships the QCF4 mushaf pages (`data/quran/pages/*.json`, `quran-qcf4@1.1.0`,
+JSON MIT, KFGQPC fonts) and every word in them carries `verse_key`, `position`
+and fully vowelled `text`. That is a licensed, already-present word reference,
+so no dataset was invented or retyped:
 
-Exit criterion: `ref.words(36,1)` returns real words from the licensed source,
-and a test proves the total word count.
+- `tools/build_ste_words.mjs` builds `ste/data/ste-words.js` and
+  `ste/data/ste-words-index.js`, and **aborts** unless it sees 604 pages,
+  6236 ayahs, **77448 words**, and positions `1..n` inside every ayah.
+- `modules/arabic-text.js` splits a word into letters and marks and classifies
+  each letter (madd / ghunnah / qalqalah / throat / idgham / ikhfa).
+- `modules/ayah-store.js` serves words by ayah; `quran-reference.js` gained
+  `words(s,a)` and `text(s,a)`.
+- Tests: `ste/test/reference.test.js` — 6236/77448, 1:1 is the basmalah, 2:282
+  is the longest ayah (128 words), tashkeel survived, index agrees with the data.
 
-## Phase 3 — Tajweed rules database (applicability)
+**Still open in Phase 2:** `phonemes(surah, ayah)`. Phoneme ids need a
+phonemised reference aligned to the model's 38-token vocabulary; the printed
+words are not enough, and nothing was guessed. `quran-reference.notProvided`
+says `phoneme-ids`.
 
-- Turn `applicable_conditions` into executable predicates over the Phase 2
-  reference: e.g. *noon sakinah + next letter ∈ {ء ه ع ح غ خ}*.
-- Locate where each rule applies in each ayah, without any audio.
-- This is the first phase that can be **fully correct with no microphone**:
-  rule *sites* are a fact about the text.
-- Tests: counts per rule across the Quran; spot checks against a printed mushaf.
+## Phase 3 — Tajweed rules database (applicability) ✅ DONE for 11 of 18 rules
+
+- Executable predicates over the Phase 2 text, in `modules/rule-sites.js`:
+  noon sakinah (izhar / idgham with and without ghunnah / ikhfa / iqlab), meem
+  sakinah (izhar / idgham / ikhfa), madd tabeei, qalqalah kubra at a waqf stop,
+  ghunnah mushaddadah, and shadda gemination.
+- `ste-core.js` `analyseText(surah, ayah)` returns the sites, drops rules the
+  registry marks `not_supported`, and stamps each site with its registry status.
+- Full-Quran scan: **92 145 sites** over 6236 ayahs in ~0.5 s, zero malformed
+  sites, exact per-rule counts locked in the test (`reference.test.js` §5).
+- The registry grew from 17 to **18** rules: `meem_sakinah_izhar` was being
+  detected but had no registry entry, so an engine filter would have dropped it.
+
+**Not detected in text (named in `rule-sites.notImplemented`):** `madd_muttasil`,
+`madd_arid_lissukoon`, `qalqalah_sughra`, `tafkheem_ra`, `lam_jalalah_tafkheem`,
+`waqf_ibtida`, `harakat_length`. No site is ever invented for them.
+
+**A text site is not a finding.** It has no `fromMs`/`toMs`, so the evidence
+policy refuses to turn it into `possible_issue`; a test asserts the refusal.
 
 ## Phase 4 — Audio processing engine
 
@@ -109,11 +129,22 @@ Then: attach an adapter implementing `ai-adapter.js`'s contract, prove it with
 
 ---
 
+## Where we actually are
+
+```
+Phase 1  ✅ core, modules, sessions, evidence policy, 140 checks
+Phase 2  ◐  all 77 448 words of the Quran + letter segmentation; phoneme ids NOT done
+Phase 3  ◐  11 of 18 rules have text sites (92 145 sites); 7 rules not detected
+Phase 4  ✗  no audio
+Phase 5  ✗  no model, no key
+Phase 6+ ✗
+```
+
 ## Current blockers, stated plainly
 
 | Blocker | Owner | Needed by |
 |---|---|---|
-| licensed word/phoneme reference dataset | project owner (licence decision) | Phase 2 |
+| phonemised reference aligned to the 38-token vocabulary | needs a licensed source; the printed words are not enough | Phase 2 remainder / 6 |
 | Quran Lab web key for the Pages origin | project owner (account) | Phase 5 |
 | expert review of scoring | a human tajweed teacher | Phase 8 |
 | false-alarm measurements | recordings of correct recitation | Phase 10 |

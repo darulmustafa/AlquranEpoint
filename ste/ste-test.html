@@ -81,12 +81,29 @@
   .ok-text{color:var(--ok)} .warn-text{color:var(--warn)} .bad-text{color:var(--bad)}
   .foot{color:var(--muted); font-size:.75rem; margin-top:16px}
   code{font-family:var(--mono); font-size:.78rem}
+  /* The Quran text is shown RTL, word by word, with each word isolated so the
+     bidi algorithm cannot reorder it. Never isolate a whole line. */
+  .ayah-words{
+    direction:rtl; unicode-bidi:isolate; display:flex; flex-wrap:wrap;
+    gap:6px; justify-content:flex-start; margin:8px 0 0; line-height:2;
+  }
+  .ayah-words span{
+    unicode-bidi:isolate; padding:2px 6px; border-radius:7px;
+    border:1px solid var(--line); font-size:1.15rem;
+  }
+  .ayah-words span.hit{border-color:var(--gold); background:rgba(176,141,58,.14)}
+  .ayah-words span.hit-strong{border-color:var(--ok); background:rgba(47,111,78,.16)}
+  .wordmeta{color:var(--muted); font-size:.72rem; margin:4px 0 0}
+  .site-list{margin:8px 0 0; padding:0; list-style:none; font-size:.8rem}
+  .site-list li{padding:4px 0; border-bottom:1px dashed var(--line)}
+  .rule-tag{font-family:var(--mono); font-size:.7rem; border:1px solid var(--line);
+    border-radius:6px; padding:1px 5px; margin-inline-end:6px}
 </style>
 </head>
 <body>
 
-<h1>Salamot Tajweed Engine — Phase 1</h1>
-<p class="sub">টেস্ট পেজ • v0.1.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+<h1>Salamot Tajweed Engine — Phase 3</h1>
+<p class="sub">টেস্ট পেজ • v0.2.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -159,6 +176,38 @@
   </dl>
 </div>
 
+<!-- ============ Quran text + rule sites ============ -->
+<div class="card">
+  <h2>কুরআন টেক্সট ও তাজবিদ নিয়মের অবস্থান <span class="badge b-ok" id="textBadge">লোড হচ্ছে…</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    নিচের লেখা মুশাফ থেকে নেওয়া — ৬২৩৬ আয়াত, ৭৭,৪৪৮ শব্দ, পূর্ণ হরকতসহ।
+    এখানে যে নিয়মগুলো দেখানো হয় সেগুলো <b>টেক্সটের সত্যতা</b>, তিলাওয়াতের মূল্যায়ন নয়:
+    কোনো অডিও শোনা হয়নি, তাই এগুলো কোনো ভুলের অভিযোগ নয়।
+  </p>
+  <div class="grid2">
+    <div>
+      <label for="textSurah">সূরা (১–১১৪)</label>
+      <input id="textSurah" type="number" min="1" max="114" value="1"/>
+    </div>
+    <div>
+      <label for="textAyah">আয়াত</label>
+      <input id="textAyah" type="number" min="1" value="1"/>
+    </div>
+  </div>
+  <div class="row">
+    <button id="btnText" class="primary">আয়াত দেখাও</button>
+    <button id="btnTextPrev" class="ghost">◀ আগের</button>
+    <button id="btnTextNext" class="ghost">পরের ▶</button>
+  </div>
+  <p class="sub" id="textMeta" style="margin:8px 0 0">—</p>
+  <div class="ayah-words" id="ayahWords"></div>
+  <ul class="site-list" id="siteList"></ul>
+  <div class="absent" style="border-left-color:var(--warn); margin-top:10px">
+    <span>📖</span>
+    <div><b>শুধু লেখা, শব্দ নয়।</b> এখানে কোনো অডিও সময়, কোনো স্কোর বা কোনো "আপনি ভুল করেছেন" নেই। টেক্সট-সাইট কোনো তিলাওয়াতের প্রমাণ নয়।</div>
+  </div>
+</div>
+
 <!-- ============ report ============ -->
 <div class="card">
   <h2>রিপোর্ট (JSON)</h2>
@@ -194,6 +243,11 @@
 <script src="ste-core.js"></script>
 <script src="data/ste-reference.js"></script>
 <script src="data/ste-tajweed-rules.js"></script>
+<script src="data/ste-words.js"></script>
+<script src="data/ste-words-index.js"></script>
+<script src="modules/arabic-text.js"></script>
+<script src="modules/rule-sites.js"></script>
+<script src="modules/ayah-store.js"></script>
 <script src="modules/quran-reference.js"></script>
 <script src="modules/tajweed-rules.js"></script>
 <script src="modules/audio-engine.js"></script>
@@ -226,10 +280,31 @@
   });
 
   var engine = window.STE.create({ catalogue: catalogue });
+
+  /* Phase 2/3: the printed words and the text rule sites. If either file is
+     missing the page still works, but it must say the text is absent. */
+  var arabic = null, scanner = null, store = null, textReady = false;
+  try {
+    if (window.STE_WORDS && window.STEArabicText && window.STERuleSites && window.STEAyahStore) {
+      arabic = window.STEArabicText.create();
+      scanner = window.STERuleSites.create({ arabic: arabic });
+      store = window.STEAyahStore.create({ data: window.STE_WORDS });
+      textReady = true;
+    }
+  } catch (e) {
+    textReady = false;
+    log('error', 'টেক্সট মডিউল লোড হয়নি: ' + (e && e.message));
+  }
+
   var ref = window.STEQuranReference.create({
-    data: STEReference, makeError: window.STE.SteError
+    data: STEReference, makeError: window.STE.SteError,
+    store: store, ruleSites: scanner
   });
-  var rules = window.STEWajweedRules.create({
+  // The page's own catalogue is keyed the same way as STEReference.surahs, so
+  // the ayah-count hint reads `ayahs`, not the engine's `ayahCount`.
+  var sCat = {};
+  STEReference.surahs.forEach(function (x) { sCat[x.n] = x; });
+  var rules = window.STETajweedRules.create({
     registry: window.STE_TAJWEED_RULES, makeError: window.STE.SteError
   });
   var audio = window.STEAudioEngine.create({ makeError: window.STE.SteError });
@@ -241,6 +316,10 @@
   var feedback = window.STEFeedbackEngine.create({ rulesModule: rules });
 
   engine.registerModule(ref);
+  if (textReady) {
+    engine.registerModule(store);
+    engine.registerModule(scanner);
+  }
   engine.registerModule(rules);
   engine.registerModule(audio);
   engine.registerModule(ai);
@@ -253,7 +332,7 @@
   $('loadBadge').className = 'badge b-ok';
   $('stName').textContent = engine.name;
   $('stVersion').textContent = engine.version;
-  $('stPhase').textContent = '1 — কোর আর্কিটেকচার ও টেস্ট';
+  $('stPhase').textContent = '3 — টেক্সট ও তাজবিদ-সাইট (অডিও এখনো নেই)';
 
   var refSum = ref.summary();
   $('stRef').textContent = refSum.surahCount + ' সূরা • ' + refSum.ayahCount + ' আয়াত • ' +
@@ -268,8 +347,13 @@
       var tr = document.createElement('tr');
       var missing = (function () {
         var live = m.id === 'tajweed-rules' || m.id === 'quran-reference';
-        if (m.id === 'quran-reference') return 'টেক্সট, শব্দ, ফোনিম';
-        if (m.id === 'tajweed-rules') return 'নিয়ম প্রয়োগ (অডিও ছাড়া)';
+        if (m.id === 'quran-reference') {
+          var m2 = ref.notProvided || [];
+          return m2.length ? m2.join(', ') : '—';
+        }
+        if (m.id === 'ayah-store') return 'ফোনিম আইডি';
+        if (m.id === 'rule-sites') return scanner.notImplemented.join(', ');
+        if (m.id === 'tajweed-rules') return 'অডিও প্রমাণ (সব নিয়ম unverified)';
         if (m.id === 'audio-engine') return 'ক্যাপচার, VAD, ফিচার';
         if (m.id === 'ai-adapter') return 'মডেল ইনফারেন্স';
         if (m.id === 'timing-engine') return 'সময় মাপা';
@@ -428,6 +512,122 @@
     URL.revokeObjectURL(a.href);
     log('info', 'রিপোর্ট ডাউনলোড হয়েছে');
   });
+
+  /* ---- Quran text + rule sites panel ---- */
+  (function () {
+    var badge = $('textBadge');
+    if (!textReady) {
+      badge.textContent = 'টেক্সট নেই';
+      badge.className = 'badge b-bad';
+      $('textMeta').textContent = 'শব্দের ডেটা লোড হয়নি — শুধু মেটাডেটা মোড।';
+      $('ayahWords').innerHTML = '';
+      return;
+    }
+    badge.textContent = 'তৈরি';
+    badge.className = 'badge b-ok';
+
+    function place(surah, ayah) {
+      var cat = sCat[surah];
+      if (!cat) return null;
+      if (!isFinite(ayah) || ayah < 1 || ayah > cat.ayahCount) return null;
+      return { surah: surah, ayah: ayah, cat: cat };
+    }
+
+    function draw() {
+      var s = parseInt($('textSurah').value, 10);
+      var a = parseInt($('textAyah').value, 10);
+      var p = place(s, a);
+      if (!p) {
+        $('textMeta').textContent = 'এই সূরা/আয়াত নেই — ১–১১৪ সূরা, আয়াত সীমার ভিতরে দিন।';
+        $('ayahWords').innerHTML = '';
+        $('siteList').innerHTML = '';
+        return;
+      }
+      var words = ref.words(s, a);
+      var res = ref.ruleSites(s, a);
+      if (!words) {
+        $('textMeta').textContent = 'এই আয়াতের শব্দ পাওয়া যায়নি।';
+        $('ayahWords').innerHTML = '';
+        $('siteList').innerHTML = '';
+        return;
+      }
+      $('textMeta').textContent = p.cat.bn + ' • আয়াত ' + a + ' • ' + words.length +
+        ' শব্দ • ' + (res ? res.sites.length : 0) + ' নিয়ম-অবস্থান';
+
+      // mark the words that carry a site
+      var hit = {};
+      (res ? res.sites : []).forEach(function (x) {
+        var strong = x.rule_id !== 'madd_tabeei' && x.rule_id !== 'shadda_gemination';
+        hit[x.wordIndex] = hit[x.wordIndex] === 'strong' || strong ? 'strong' : 'normal';
+      });
+
+      var box = $('ayahWords');
+      box.innerHTML = '';
+      // RTL mushaf order: the first word of the ayah must be the rightmost
+      words.forEach(function (w, i) {
+        var sp = document.createElement('span');
+        sp.textContent = w;
+        sp.dir = 'rtl';
+        if (hit[i] === 'strong') sp.className = 'hit-strong';
+        else if (hit[i]) sp.className = 'hit';
+        box.appendChild(sp);
+      });
+
+      var list = $('siteList');
+      list.innerHTML = '';
+      if (!res || !res.sites.length) {
+        var li0 = document.createElement('li');
+        li0.className = 'sub';
+        li0.textContent = 'এই আয়াতে চিহ্নিত নিয়ম নেই।';
+        list.appendChild(li0);
+        return;
+      }
+      res.sites.forEach(function (x) {
+        var li = document.createElement('li');
+        var tag = document.createElement('span');
+        tag.className = 'rule-tag';
+        tag.textContent = x.rule_id;
+        li.appendChild(tag);
+        li.appendChild(document.createTextNode(x.wordText + ' — ' + x.reason +
+          ' (শব্দ ' + (x.wordIndex + 1) + ')'));
+        list.appendChild(li);
+      });
+    }
+
+    function step(delta) {
+      var s = parseInt($('textSurah').value, 10);
+      var a = parseInt($('textAyah').value, 10);
+      var p = place(s, a);
+      if (!p) { draw(); return; }
+      a += delta;
+      if (a < 1) {
+        s -= 1;
+        if (s < 1) { s = 114; }
+        a = sCat[s].ayahs;
+      } else if (a > p.cat.ayahs) {
+        s += 1;
+        if (s > 114) s = 1;
+        a = 1;
+      }
+      $('textSurah').value = s;
+      $('textAyah').value = a;
+      draw();
+    }
+
+    $('btnText').addEventListener('click', draw);
+    $('btnTextPrev').addEventListener('click', function () { step(-1); });
+    $('btnTextNext').addEventListener('click', function () { step(1); });
+    ['textSurah', 'textAyah'].forEach(function (id) {
+      $(id).addEventListener('change', draw);
+    });
+    // the ayah input's max follows the chosen surah
+    $('textSurah').addEventListener('change', function () {
+      var cat = sCat[parseInt($('textSurah').value, 10)];
+      if (cat) $('textAyah').max = cat.ayahCount;
+    });
+    draw();
+    log('info', 'টেক্সট রেডি: ' + store.totalWords() + ' শব্দ, ' + store.ayahCount() + ' আয়াত');
+  })();
 
   /* ---- deliberate failures, to show the guards work ---- */
   $('btnDuplicate').addEventListener('click', function () {
