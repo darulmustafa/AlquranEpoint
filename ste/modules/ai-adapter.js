@@ -250,6 +250,11 @@
         // model.reference is a lookup (surah+ayah → unit ids); it is NOT part of
         // the first download and must be fetched once by the app.
         hasReference: !!(model && model.reference),
+        // What the loaded model object actually offers. The docs say the
+        // reference "is not part of the first download; fetch it once" without
+        // naming the call, so the page reports the keys instead of guessing one.
+        referenceType: model ? typeof model.reference : null,
+        modelKeys: model ? Object.keys(model).sort() : null,
         sampleClips: model && Array.isArray(model.sampleClips) ? model.sampleClips.length : 0,
         // The clip itself, so a page can run it: model.listen({ from }) needs the
         // value, not a count. Never logged, never stored.

@@ -263,6 +263,8 @@
     <dt>মডেল</dt><dd id="aiModel">—</dd>
     <dt>টোকেন</dt><dd id="aiTokens">—</dd>
     <dt>ক্যালিব্রেশন</dt><dd id="aiCal">—</dd>
+    <dt>রেফারেন্স</dt><dd id="aiRef">—</dd>
+    <dt>মডেলের কী</dt><dd id="aiKeys" style="font-size:.8em">—</dd>
   </dl>
   <p class="sub" id="aiMsg" style="margin:8px 0 0"></p>
   <pre id="aiOut" style="display:none"></pre>
@@ -956,6 +958,10 @@
             ? Object.keys(info.calibration).join(', ')
             : 'পাওয়া যায়নি';
           sampleClip = info.sampleClip || null;
+          $('aiRef').textContent = info.hasReference
+            ? 'আছে (typeof ' + info.referenceType + ')'
+            : 'নেই — ' + (info.referenceType || 'কোনো model.reference নেই');
+          $('aiKeys').textContent = (info.modelKeys || []).join(', ') || '—';
           $('btnAiSample').disabled = info.sampleClips ? false : true;
           log('info', 'নমুনা ক্লিপ: ' + info.sampleClips + 'টি');
           $('btnAiDiagnose').disabled = false;

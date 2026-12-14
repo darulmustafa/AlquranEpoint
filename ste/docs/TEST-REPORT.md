@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 70 + 50 + 48 + 44 = 503 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 72 + 50 + 48 + 44 = 505 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **70** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **72** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **48** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -745,6 +745,8 @@ ALL CHECKS PASSED
   ✓ it reports itself loaded
   ✓ it reports the token vocabulary it was given
   ✓ it notices the reference data is present
+  ✓ and says what kind of thing the reference is
+  ✓ and lists the model's own keys, so a missing call can be named
   ✓ and counts the sample clips
   ✓ an ayah of the reference resolves
   ✓ an ayah that is not in it resolves to null
@@ -814,7 +816,7 @@ ALL CHECKS PASSED
   ✓ no take silently falls back to the microphone
 
 ============================================================
-Phase 5 AI adapter tests: 70/70 passed
+Phase 5 AI adapter tests: 72/72 passed
 ALL CHECKS PASSED
 ```
 
@@ -1049,5 +1051,5 @@ The last two are why the timing card exists: the model gave 18 chunks of phones 
 no times at all, so the honest result is "not measured", and the page now says
 exactly that instead of showing a dash.
 
-**Suites after this work:** ai 70 (was 41 at the Phase 5 report), timing 48 (was 38).
+**Suites after this work:** ai 72 (was 41 at the Phase 5 report), timing 48 (was 38).
 The live take's own token sequence is a fixture in both.

@@ -174,6 +174,9 @@ function load() {
     eq('it reports itself loaded', info.loaded, true);
     eq('it reports the token vocabulary it was given', info.tokens, 2);
     eq('it notices the reference data is present', info.hasReference, true);
+    eq('and says what kind of thing the reference is', info.referenceType, 'object');
+    ok('and lists the model\'s own keys, so a missing call can be named',
+      info.modelKeys.indexOf('listen') > -1 && info.modelKeys.indexOf('reference') > -1);
     eq('and counts the sample clips', info.sampleClips, 2);
     // the reference lookup is passed through, and refuses to guess
     eq('an ayah of the reference resolves', adapter.reference(1, 1).units, [4, 5, 6]);
