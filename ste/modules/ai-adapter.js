@@ -321,6 +321,28 @@
      *
      * @returns {{ units: number[], words?: number[], source: string } | null}
      */
+    var lastRawReference = null;
+
+    /* What a reference lookup really returned, for the probe. It is a probe:
+       nothing else reads it. */
+    function rawReferenceValue() {
+      var v = lastRawReference;
+      if (v === null || typeof v === 'undefined' || typeof v !== 'object') return v;
+      var out = {
+        type: typeof v,
+        isArray: Array.isArray(v),
+        length: typeof v.length === 'number' ? v.length : null,
+        ownKeys: Object.keys(v).slice(0, 20),
+        protoNames: Object.getPrototypeOf(v)
+          ? Object.getOwnPropertyNames(Object.getPrototypeOf(v)).slice(0, 20) : null
+      };
+      if (typeof v.length === 'number' && v.length > 0) {
+        out.first = v[0];
+        out.second = v.length > 1 ? v[1] : undefined;
+      }
+      return out;
+    }
+
     function expectedUnits(surah, ayah) {
       var ref = model && model.reference;
       if (!ref) return null;
@@ -336,14 +358,77 @@
       else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
       else if (ref[surah] !== undefined) got = ref[surah][ayah];
       if (got === null || typeof got === 'undefined') return null;
-      // A reference may hand back units directly, or an object carrying them.
-      if (Array.isArray(got)) return { units: got, source: 'array' };
+      lastRawReference = got;
+      // A reference may hand back units directly, as a plain array …
+      if (Array.isArray(got)) return { units: got.slice(), source: 'array' };
+      // … or as an array-LIKE object. A live reference (2026-12-14) returned an
+      // object whose Object.keys() was empty even though it held the ayah's
+      // units, so the length and the indexed getter are the way in.
+      var liked = arrayLike(got);
+      if (liked) return { units: liked, source: 'array-like' };
       if (got && Array.isArray(got.units)) {
         return { units: got.units,
           words: Array.isArray(got.words) ? got.words : null,
           source: 'object.units' };
       }
-      return { units: null, source: 'unrecognised', shape: Object.keys(got).slice(0, 10) };
+      if (got && typeof got.get === 'function') {
+        var viaGet = arrayLike(got.get(0));
+        if (viaGet) return { units: viaGet, source: 'object.get' };
+      }
+      return { units: null, source: 'unrecognised',
+        shape: keysOf(got), length: typeof got.length === 'number' ? got.length : null };
+    }
+
+    /* Keys of an object, own and inherited, for a refusal that names what was
+       actually there. A refusal without the shape is a dead end. */
+    function keysOf(o) {
+      if (!o || (typeof o !== 'object' && typeof o !== 'function')) return [];
+      var own = Object.keys(o);
+      var proto = Object.getPrototypeOf(o);
+      var inherited = proto && proto !== Object.prototype
+        ? Object.getOwnPropertyNames(proto)
+          .filter(function (k) { return k !== 'constructor' && own.indexOf(k) === -1; })
+        : [];
+      return own.concat(inherited).slice(0, 20);
+    }
+
+    /* An array, or something with a numeric length and indexed access. */
+    function arrayLike(got) {
+      if (!got || typeof got !== 'object') return null;
+      if (Array.isArray(got)) return got.slice();
+      var n = got.length;
+      if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 10000) return null;
+      var out = [];
+      for (var i = 0; i < n; i++) {
+        var v = typeof got.at === 'function' ? got.at(i) : got[i];
+        if (typeof v === 'undefined') return null;   // length without values is not units
+        out.push(v);
+      }
+      return out;
+    }
+
+    /* The units as the model's own token ids. The reference gives units in the
+       vocabulary of model.tokens (docs/reference, worked example: unit 0 is
+       "ب" whose id is 3), so the id is the token's index. A unit that is not in
+       the vocabulary is refused by name, never given a made-up id. */
+    function unitIds(units) {
+      var vocab = model && Array.isArray(model.tokens) ? model.tokens : null;
+      if (!Array.isArray(units)) return null;
+      var ids = [];
+      for (var i = 0; i < units.length; i++) {
+        var u = units[i];
+        if (typeof u === 'number' && isFinite(u)) { ids.push(u); continue; }
+        if (!vocab) {
+          return { ids: null, reason: 'the model gave no token vocabulary to map units with' };
+        }
+        var at = vocab.indexOf(u);
+        if (at === -1) {
+          return { ids: null, reason: 'unit ' + JSON.stringify(u) + ' is not in model.tokens',
+            unknownAt: i };
+        }
+        ids.push(at);
+      }
+      return { ids: ids };
     }
 
     /** The words of an ayah, when the reference can give them. */
@@ -686,9 +771,11 @@
       },
       rawReference: function () { return model ? model.reference : null; },
       expectedUnits: expectedUnits,
+      unitIds: unitIds,
       expectedWords: expectedWords,
       crossesAyah: crossesAyah,
       referenceStatus: referenceStatus,
+      rawReferenceValue: rawReferenceValue,
       fetchReference: fetchReference,
       maddCalibration: maddCalibration,
       status: function () {

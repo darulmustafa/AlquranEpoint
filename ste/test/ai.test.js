@@ -464,6 +464,51 @@ function load() {
     ok('the probe can name the model\'s own keys',
       refAdapter.shape().ownKeys.indexOf('reference') > -1);
 
+    /* The live reference returned an ARRAY-LIKE object: Object.keys() empty,
+       units still in it. A plain Array.isArray() check reported it as
+       "unrecognised" and every unit id was lost. */
+    const likeAdapter = MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create: () => Promise.resolve({
+            model: () => Promise.resolve({
+              tokens: ['', '|', 'a', '\u0628', 'i'], sampleClips: [],
+              calibration: { heads: {} },
+              listen: () => Promise.resolve({ chunks: {} }),
+              reference: (function () {
+                var done = false;
+                return {
+                  get isDownloaded() { return done; },
+                  fetch: () => { done = true; return Promise.resolve(); },
+                  units: (sg, ay) => {
+                    if (!done) return null;
+                    var vals = ay === 1 ? ['\u0628', 'i', '|', 'i'] : null;
+                    if (!vals) return null;
+                    var o = { length: vals.length };
+                    vals.forEach(function (v, i) { o[i] = v; });
+                    return o;                       // array-like, not an array
+                  },
+                  words: () => null, crossAyah: () => null, names: () => null
+                };
+              })()
+            })
+          })
+        }
+      },
+      key: 'k'
+    });
+    await likeAdapter.load();
+    await likeAdapter.fetchReference();
+    const like = likeAdapter.expectedUnits(1, 1);
+    eq('an array-like reference value is read', like.source, 'array-like');
+    eq('and its units come out in order', like.units, ['\u0628', 'i', '|', 'i']);
+    eq('units map to the model\'s own token ids', likeAdapter.unitIds(like.units).ids, [3, 4, 1, 4]);
+
+    // a unit not in the vocabulary is refused by name, never given an id
+    const unknown = likeAdapter.unitIds(['\u0628', '\u0637']);
+    eq('an unknown unit yields no ids', unknown.ids, null);
+    ok('and the refusal names it', /not in model\.tokens/.test(unknown.reason), unknown.reason);
+
     // an ayah the reference has, but in a shape this code does not know
     const oddAdapter = MOD.createQuranLabAdapter({
       QuranLab: {

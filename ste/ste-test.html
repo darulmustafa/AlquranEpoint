@@ -1053,6 +1053,11 @@
         // three real ayahs, plus one that does not exist, so a null is
         // distinguishable from a shape this code does not recognise
         units1_1: describe(adapter.expectedUnits(1, 1)),
+        rawUnits1_1: adapter.rawReferenceValue ? adapter.rawReferenceValue() : null,
+        ids1_1: (function () {
+          var e = adapter.expectedUnits(1, 1);
+          return e && e.units ? adapter.unitIds(e.units) : null;
+        })(),
         words1_1: describe(adapter.expectedWords ? adapter.expectedWords(1, 1) : null),
         units2_255: describe(adapter.expectedUnits(2, 255)),
         unitsNonExistent: describe(adapter.expectedUnits(115, 1))

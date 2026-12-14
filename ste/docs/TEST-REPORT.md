@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 93 + 50 + 61 + 44 = 539 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 98 + 50 + 61 + 44 = 544 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **93** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **98** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -819,6 +819,11 @@ ALL CHECKS PASSED
   ✓ and says where it got them
   ✓ an ayah the reference does not have is null, not an empty list
   ✓ the probe can name the model's own keys
+  ✓ an array-like reference value is read
+  ✓ and its units come out in order
+  ✓ units map to the model's own token ids
+  ✓ an unknown unit yields no ids
+  ✓ and the refusal names it
   ✓ an unrecognised reference shape says so
   ✓ and carries no units rather than a guess
   ✓ a live chunk parses
@@ -839,7 +844,7 @@ ALL CHECKS PASSED
   ✓ and no 23.6 either
 
 ============================================================
-Phase 5 AI adapter tests: 93/93 passed
+Phase 5 AI adapter tests: 98/98 passed
 ALL CHECKS PASSED
 ```
 
@@ -1090,7 +1095,7 @@ The last two are why the timing card exists: the model gave 18 chunks of phones 
 no times at all, so the honest result is "not measured", and the page now says
 exactly that instead of showing a dash.
 
-**Suites after this work:** ai 93 (was 41 at the Phase 5 report), timing 61 (was 38).
+**Suites after this work:** ai 98 (was 41 at the Phase 5 report), timing 61 (was 38).
 The live take's own token sequence is a fixture in both.
 
 ## The reference: it is downloaded, not shipped
@@ -1119,3 +1124,23 @@ being guessed in STE and now are not:
 
 `maddCalibration()` copies the block verbatim, and a test asserts that neither
 `9.433` nor `23.6` appears in the adapter's source — they belong to the model.
+
+## The reference, second look: array-like, and units are tokens
+
+After `fetchReference()` the ayah lookups still came back as "unrecognised". The
+probe showed why: `units(surah, ayah)` returns an **array-like object** with an empty
+`Object.keys()`, so `Array.isArray()` said no and the units were thrown away.
+`expectedUnits()` now reads an array, an array-like (numeric length + indexed
+access), an object carrying `.units`, or `.get(0)`, and reports which shape it read.
+
+The docs' worked example settles what a unit IS: a token of `model.tokens`
+(`ب`, `i`, `س`, …), and the numeric id is that token's index — the table it prints
+for 1:1 is `ids [3, 32, 13, 25, 32, 1, 24, …]`. `unitIds(units)` does that map and
+refuses by name for a unit that is not in the vocabulary rather than inventing an
+index.
+
+Also fixed while here: `referenceStatus()` used to answer `hasReference: true` when
+`model.reference` was merely an object. It now reports the reference's own state —
+`downloaded`, and which of its five functions exist — and a probe method returns the
+shape of the last raw value (`type`, `length`, `ownKeys`, `protoNames`, `first`), so
+the next unexpected shape names itself instead of hiding behind "unrecognised".
