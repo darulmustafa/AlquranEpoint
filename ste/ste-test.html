@@ -936,6 +936,16 @@
           // hand it to the engine so status() reports the truth
           try { engine.getModule('ai-adapter'); } catch (e) {}
           log('info', 'AI মডেল লোড: ' + info.id);
+          // The SDK skill says warm the model at first launch, not at the first
+          // recitation. Failure here is not fatal: the model is already loaded.
+          adapter.prefetch(function (p) {
+            var pct = (p && (p.progress != null ? p.progress : p.fraction));
+            if (pct != null) say('মডেল প্রস্তুত হচ্ছে… ' + Math.round(pct * 100) + '%');
+          }).then(function (r) {
+            log('info', 'prefetch: ' + (r && r.supported ? 'সমর্থিত' : 'এই SDK-তে নেই'));
+          }).catch(function (err) {
+            log('warn', 'prefetch ব্যর্থ: ' + (err.code || err.message));
+          });
         })
         .catch(function (err) {
           badge.textContent = 'ব্যর্থ';
