@@ -136,6 +136,10 @@
       <p>এই মাইক পরীক্ষা অডিও শুধু ডিভাইসের মেমোরিতে পড়ে; রেকর্ড বা আপলোড করে না। এটি তাজবিদ, মাখরাজ বা মদ্দের শুদ্ধতা যাচাই করে না।</p>
       <button class="primary" id="audioTestBtn">মাইক্রোফোন সিগন্যাল পরীক্ষা শুরু</button>
       <p id="audioTestStatus" role="status" class="hint">বন্ধ</p>
+      <p id="maddModelOut" role="status" class="hint">মডেল প্রস্তুত হলে এক শব্দ পড়ে দেখুন — দৈর্ঘ্য ও সম্ভাব্য মদ্দ এখানে দেখাবে।</p>
+      <p class="hint">মডেলটি আপনার ব্রাউজারেই চলে (কোনো অডিও কোথাও যায় না)। এখনকার চেকপয়েন্ট
+        <b>কৃত্রিম শব্দে</b> প্রশিক্ষিত — মাপা দৈর্ঘ্য (হারকাত) আসল DSP হিসাব, কিন্তু মদ্দের নামটি
+        সেই কৃত্রিম মডেলের অনুমান, তাই এটি শিক্ষকের বিকল্প নয়।</p>
       <p class="hint">নির্ভরযোগ্য বিচার করতে বিশেষায়িত মডেল ও আলেম/শিক্ষক দিয়ে যাচাই জরুরি। AI কোনো যোগ্য শিক্ষকের বিকল্প নয়।</p>
       <p class="hint"><a href="https://obadx.github.io/quran-muaalem/" target="_blank" rel="noopener noreferrer">Quran Muaalem-এর আলাদা গবেষণা ডেমো খুলুন ↗</a> — এটি তৃতীয় পক্ষের সেবা; তাদের গোপনীয়তা ও অনুমতি যাচাই করুন। এই অ্যাপ নিজে কোনো অডিও সেখানে পাঠায় না।</p>
     </details>
@@ -223,6 +227,8 @@
 <div id="toast" role="status"></div>
 
 <script src="js/tracker.js"></script>
+<script src="js/madd/features.js"></script>
+<script src="js/madd/runtime.js"></script>
 <script src="js/recitation-analysis.js"></script>
 <script src="js/app.js"></script>
 </body>

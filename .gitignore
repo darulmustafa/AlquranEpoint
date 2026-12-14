@@ -25,3 +25,10 @@ coverage/
 audio/
 data/*.mp3
 data/*.wav
+ml/parity_vectors.json
+ml/runtime_vectors.json
+ml/predict_vectors.json
+ml/runs/
+runs/
+__pycache__/
+*.pyc

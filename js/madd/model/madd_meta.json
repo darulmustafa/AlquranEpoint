@@ -1,0 +1,58 @@
+{
+  "labels": [
+    "none",
+    "tabee",
+    "muttasil",
+    "munfasil",
+    "lazim",
+    "arid"
+  ],
+  "harakat": {
+    "none": 0.0,
+    "tabee": 2.0,
+    "muttasil": 4.5,
+    "munfasil": 4.5,
+    "lazim": 6.0,
+    "arid": 3.5
+  },
+  "temperature": 0.55,
+  "heldout_accuracy": 0.8545454740524292,
+  "synthetic": true,
+  "n_clips": 660,
+  "feature": {
+    "frames": 64,
+    "mels": 24,
+    "hop_ms": 10,
+    "frame_ms": 25,
+    "sr": 16000,
+    "stats_mu": [
+      0.5038003921508789,
+      0.3663434386253357,
+      0.4328081011772156,
+      3.9346187114715576,
+      0.9646961688995361,
+      0.13527332246303558,
+      0.44696199893951416,
+      0.17853182554244995
+    ],
+    "stats_sd": [
+      0.18375644087791443,
+      0.14787757396697998,
+      0.16910813748836517,
+      1.5373467206954956,
+      0.024569634348154068,
+      0.036494217813014984,
+      0.06247681751847267,
+      0.051891736686229706
+    ],
+    "ref_ms": {
+      "synthetic-tone": 110.0
+    }
+  },
+  "parity": {
+    "checked": true,
+    "max_abs_diff": 3.814697265625e-06,
+    "ok": true
+  },
+  "warning": "Trained on synthetic tones \u2014 pipeline demo only. Do not claim tajweed accuracy from this checkpoint."
+}

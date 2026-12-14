@@ -10,7 +10,12 @@ AlquranEpoint/
 ├── index.html                  ← অ্যাপের একমাত্র পেজ (সব ভিউ)
 ├── css/style.css               ← থিম, লেআউট, কম্পাস, হাইলাইট
 ├── js/tracker.js               ← Speech Recognition + Needleman–Wunsch word alignment
-├── js/recitation-analysis.js   ← মাইক্রোফোন সিগন্যাল (RMS) পরীক্ষা — শুধু ভিত্তি
+├── js/recitation-analysis.js   ← মাইক সিগন্যাল + মদ্দ-দৈর্ঘ্য মাপা + লোকাল মডেল চালানো
+├── js/madd.js                  ← মদ্দের টেক্সট নিয়ম + অডিও থেকে দৈর্ঘ্য (DSP)
+├── js/madd/features.js         ← অডিও → ফিচার (numpy কোডের হুবহু JS সংস্করণ)
+├── js/madd/runtime.js          ← প্রশিক্ষিত নেটওয়ার্ক ব্রাউজারে চালায় (CDN ছাড়া)
+├── js/madd/model/              ← madd_model.onnx + ওজন + meta (শিক্ষিত চেকপয়েন্ট)
+├── ml/                         ← প্রশিক্ষণ পাইপলাইন (data → features → train → export)
 ├── js/app.js                   ← রাউটার, রিডার, নামাজ, কিবলা, UI wiring
 ├── serve.py                    ← লোকাল প্রিভিউ সার্ভার (no-cache)
 ├── docs/ARCHITECTURE.md        ← আর্কিটেকচার, feasibility, রোডম্যাপ
@@ -42,8 +47,67 @@ python3 serve.py 8000        # no-cache dev server (preferred)
 | নামাজের সময় + কাউন্টডাউন + হিজরি তারিখ | ✅ | `api.aladhan.com` (method + school) |
 | কিবলা কম্পাস (সেন্সর/ম্যানুয়াল) | ✅ | Geolocation + DeviceOrientation |
 | তিলাওয়াত ট্র্যাকার (শব্দ-ক্রম অনুসরণ + সবুজ হাইলাইট) | ⚠️ পরীক্ষামূলক | Web Speech API (`ar-SA`) |
-| তাজবিদ/মাখরাজ যাচাই | ❌ হয়নি | প্রশিক্ষিত মডেল দরকার — `docs/RECITATION_ANALYSIS.md` |
+| মদ্দের **দৈর্ঘ্য** মাপা (হারকাত) | ✅ আসল মাপ | DSP — `js/madd.js` |
+| মদ্দের **নাম** শনাক্তকরণ (মডেল) | ⚠️ কৃত্রিম ডেটায় প্রশিক্ষিত | `ml/` — পাইপলাইন কাজ করে, দাবি নয় |
+| মাখরাজ / সিফাত / গুন্নাহ যাচাই | ❌ হয়নি | আসল লেবেল করা তিলাওয়াত দরকার — `docs/RECITATION_ANALYSIS.md` |
 | অফলাইন ক্যাশ / PWA | ❌ হয়নি | রোডম্যাপ ধাপ ৫ |
+
+## প্রশিক্ষিত অডিও মডেল (madd) — কী আসল, কী নয়
+
+ব্রাউজারে **নিজের প্রশিক্ষিত** একটি ছোট CNN চলে (৩৬ হাজার প্যারামিটার, ১৯২ KB)।
+`ইঞ্জিনিয়ারিং খুলুন → তাজবিদ অডিও ইঞ্জিন` কার্ডে মাইক চালু করে এক শব্দ পড়লেই
+নিচের দুটি জিনিস দেখায়:
+
+| দেখায় | কীভাবে | সত্যি? |
+|---|---|---|
+| মাপা দৈর্ঘ্য (হারকাত) | frame energy → voiced run ÷ পাঠকের নিজের ১ হারকাত | ✅ আসল DSP মাপ |
+| সম্ভাব্য মদ্দের নাম | CNN (log-mel + দৈর্ঘ্য ফিচার) | ⚠️ **কৃত্রিম শব্দে** প্রশিক্ষিত |
+
+**সৎ কথাটা স্পষ্ট করে:** যে চেকপয়েন্ট এখন জাহাজে আছে (`js/madd/model/`) সেটি
+`ml/make_synthetic.py`-এর বানানো টোনে প্রশিক্ষিত — ৬৬০টি ক্লিপ, held-out
+accuracy **০.৮৫**। এর মানে পাইপলাইন (ডেটা → ফিচার → ট্রেনিং → ONNX → ব্রাউজার)
+প্রমাণিতভাবে চলে; এর মানে **তাজবিদের বিচার প্রমাণিত নয়**। UI-তে তাই
+"সynthetic" সতর্কবার্তা লিখেই দেখানো হয়।
+
+আসল তিলাওয়াতের লেবেল পেলে একই কোডে শুধু `--data` বদলাতে হবে — `ml/dataset_spec.md`
+দেখুন। তখনই শুধু তাজবিদের কথা বলা যাবে।
+
+### চালানো ও যাচাই (সব কমান্ড সত্যিই চালানো হয়েছে)
+
+```bash
+python ml/make_synthetic.py --out /tmp/madddata                 # ৬৬০ ক্লিপ (টোন)
+python ml/train.py --data /tmp/madddata --epochs 22 --out runs/madd
+python ml/export_onnx.py --run runs/madd --out ../js/madd/model
+python ml/export_weights.py --onnx ../js/madd/model/madd_model.onnx \
+                            --out ../js/madd/model/madd_weights.json
+
+node ml/check_parity.js    # Python ফিচার == ব্রাউজার ফিচার
+node ml/check_runtime.js   # ব্রাউজার ফরওয়ার্ড পাস == ONNX Runtime
+node ml/check_predict.js   # আসল ক্লিপে ব্রাউজার পথের নির্ভুলতা
+```
+
+| যাচাই | ফল |
+|---|---|
+| Python ↔ JS ফিচার (`check_parity.js`) | max \|diff\| **0.0000** (spec), 0.0007 (stats) |
+| ONNX Runtime ↔ JS ফরওয়ার্ড (`check_runtime.js`) | max \|diff\| **1.7e-5**, argmax ৫/৫ |
+| ব্রাউজার পথে held-out ক্লিপ (`check_predict.js`) | **২৯/৩৬ = ০.৮০৬**, ~৯৯ ms/ক্লিপ |
+| PyTorch ↔ ONNX (`export_onnx.py`) | max \|diff\| ৩.৮e-6 |
+
+### তিনটি আসল বাগ যা এই যাচাই ধরেছিল (আগে হয়নি বললে মিথ্যা)
+
+1. **FFT সাইজের মিল না** — Python `n_fft=400` আর ব্রাউজারের radix-2 FFT ৫১২-এ
+   প্যাড হতো, ফলে প্রতিটি mel ব্যান্ড অন্য ফ্রিকোয়েন্সিতে পড়ছিল (এরর ৬.০)।
+   এখন দুদিকেই ৫১২।
+2. **`delta`-র ক্রম** — Python-এ `resize`-এর আগে, JS-এ পরে। এখন দুদিকেই
+   resize → delta।
+3. **ওজনের transpose** — GEMM-এর `transB=1` কে transpose করে পড়া হয়েছিল;
+   সংখ্যক এলিমেন্ট ঠিক থাকায় কোনো এরর ছাড়াই ভুল logits (এরর ৪৯) দিচ্ছিল।
+   এখন `export_weights.py`-তে shape যাচাই আছে।
+
+মডেল ইনপুট চুক্তি (Python/JS/ONNX তিন জায়গায় একই থাকতে হবে):
+`spec (3,64,24)` = [log-mel z-score, তার delta z-score, log-mel × log(frame energy)],
+`stats (8)` = [dur_s, span_s, run_s, run/ref_ms, voicedFrac, energyStd, energyMax, zcr] —
+এবং `stats`-কে ট্রেনিংয়ের `stats_mu`/`stats_sd` দিয়ে **standardise করতেই হবে**।
 
 ## ট্র্যাকার আসলে কী করে (সৎ সীমা)
 
