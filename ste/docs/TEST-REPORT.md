@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 119 + 50 + 61 + 44 = 565 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 126 + 50 + 61 + 44 = 572 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **119** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **126** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -729,7 +729,7 @@ ALL CHECKS PASSED
 ### `ai.test.js`
 
 ```
-Phase 5 AI adapter tests: 119/119 passed
+Phase 5 AI adapter tests: 126/126 passed
 ALL CHECKS PASSED
 ```
 
@@ -1061,7 +1061,7 @@ reference does not have, and — critically — that an async lookup is a thenab
 until awaited and that the raw value recorded afterwards is the array.
 
 **Suites after this work:** ai 109, all others unchanged. Total
-**144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
+**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
 
 **What is still not known:** the resolved units of a live 1:1 have NOT been
 observed yet — the probe must be re-run in the page. The docs' worked example
@@ -1089,7 +1089,7 @@ Three new checks in the ai suite guard this: all local script tags are
 cache-busted with the same stamp, the probe emits its build, and the probe
 awaits the reference before describing it (no synchronous
 `describe(adapter.expectedUnits(...))` left). ai 109 → 112; total
-**144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
+**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
 
 **Still unobserved:** the resolved live units for 1:1 (docs say 24 ids
 `[3,32,13,25,32,1,24,...,25]`). The next probe run must first show
@@ -1131,10 +1131,61 @@ rest; build stamp moved to `20261214.4`.
 New checks (ai 112 → 119): the live `{units, words, wordCount}` shape, numeric
 ids through `unitIds`, `invalid_argument` for surah 115 and for an ayah the
 surah lacks (named refusal, with the SDK's words), a rejected `words()` as
-`null`. Total **144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
+`null`. Total **144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
 
 **Still unobserved:** the resolved live units for 1:1. The probe must now
 return `build: "20261214.4"`, `units1_1.source: "object.units"`, and
 `ids1_1.ids` equal to `[3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,11,31,7,35,25]`
 (the docs' 24 ids with `|` = 1 at 5, 10, 18). Until that is seen, it is not a
 measurement. `chunk.heads` still `{}` — nothing scorable.
+
+## The fifth look: the reference measured, and what chunk.heads really is
+
+**The reference is now a measurement, not documentation.** The probe run on
+build 20261214.4 returned for Al-Fatihah 1:1, Al-Fatihah `units` of length 24
+with `source: "object.units"`, `words` length 24 (the word index of each unit),
+`wordCount: 4`; `ids1_1.ids` was
+
+    [3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,11,31,7,35,25]
+
+which is byte-for-byte the docs' worked-example table, `|` (id 1) at positions
+5, 10, 18. Al-Baqarah 2:255 resolved 319 units over 50 words. Surah 115 was
+refused by name: `source: "invalid_argument"`, reason "surah 115 is not 1 to
+114". The probe is now stamped `build: 20261214.5` and also reports the shape
+of `reference.words()` (TajweedReferenceWord[]: index, offset, units, flags,
+madd, forms, stoppableAfter).
+
+**Why chunk.heads read as `{}` on the live run.** Reading the SDK's own source
+(`github.com/Quran-Lab/tajweedformer-web`: `web/api/heads.js`,
+`web/api/session.js`, `sdk4/loader/model.js`, 2026-12-14): `chunk.heads` is a
+`TajweedHeads` class instance, not a plain object. `Object.keys()` on it gives
+`_a,_n40,_names,_o,_model,_spec` — no head name — so the adapter's
+`Object.keys(heads)` loop found nothing and reported `heads: {}`. The heads are
+named by `heads.names` and read through `heads.get(name)` →
+`{ name, kind, frameMs, frames, classes, values: Float32Array }`.
+
+`chunkToResult` now reads both shapes: a plain object map (3.x docs, test
+fakes) as before, and a heads instance through `.names`/`.get(name)`. What it
+emits for an instance is the head's **shape** — kind, frameMs, frames, classes,
+valuesType, valuesLength — with `metric: 'head_shape'`, `shape:
+'heads-instance'`, `source: 'ai_model'`, and still no score, verdict or
+invented number.
+
+New checks (ai 119 → 126): Object.keys of the instance is only private fields;
+all six documented heads are evidenced in order; an unknown head on the
+instance is dropped; the emitted value is the shape with Float32Array and
+`frames*classes` length; no score/verdict/wrong; build stamp 20261214.5 on all
+local scripts and in the probe. Total
+**144 + 91 + 56 + 126 + 50 + 61 + 44 = 572**.
+
+**What is still not done.**
+- No number has been computed from a head yet. Reading `heads.get('log_probs').values`
+  into the CTC forward comparison (`ste/modules/ctc-forward.js` +
+  `ste/modules/evidence-engine.js`) is the next step, and the calibration's
+  thresholds (read at runtime, never copied) decide what, if anything, may be
+  shown. Nothing claims a score or a `validated` finding.
+- `inter1_log_probs` is in the SDK's default heads; `attr_ghunna` and
+  `attr_tafkheem` are **not** (calibration: both `off`) — the adapter lists only
+  the heads a chunk actually computed.
+- A live re-run is needed to see the new head reading on real chunks and to
+  confirm `heads.names` contents.

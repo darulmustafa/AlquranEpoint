@@ -586,10 +586,10 @@ function load() {
       const localTags = [...pageHtml.matchAll(/<script src="([^"]+)"/g)]
         .map((m) => m[1]).filter((src) => !/^https?:/.test(src));
       ok('every local script on the test page is cache-busted',
-        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.4$/.test(src)),
+        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.5$/.test(src)),
         localTags.length + ' tags');
       ok('and the probe says which build answered',
-        pageHtml.indexOf("build: '20261214.4'") > -1);
+        pageHtml.indexOf("build: '20261214.5'") > -1);
       ok('and the probe awaits the reference before describing it',
         pageHtml.indexOf('Promise.all([') > -1 &&
         pageHtml.indexOf('describe(adapter.expectedUnits(1, 1))') === -1);
@@ -727,6 +727,65 @@ function load() {
     await adapterV.load();
     const named = adapterV._chunkToResult({ decoded: { text: null, tokens: [{ id: 2 }], words: [] }, heads: {} });
     eq('a nameless token takes its name from the vocabulary', named.tokens[0].name, 'i');
+
+    /* The live SDK's chunk.heads is a TajweedHeads INSTANCE, not a plain
+       object (github.com/Quran-Lab/tajweedformer-web, web/api/heads.js, read
+       2026-12-14). Object.keys() on it lists only the private fields, so a real
+       chunk read as `heads: {}` and every head was lost. The heads are named
+       by .names and read through .get(name). */
+    function makeTajweedHeads(arrays) {
+      class TajweedHeads {
+        constructor(a, n40) {
+          this._a = a; this._n40 = n40;
+          this._names = null; this._o = {}; this._model = null;
+          this._spec = new Map(Object.keys(a).map((n) => [n, { name: n, kind: 'ctc', frameMs: 40, classes: 38 }]));
+        }
+        get names() { return [...this._spec.keys()].filter((n) => this._a[n]); }
+        get(name) {
+          const s = this._spec.get(name);
+          if (!s) throw new Error('unknown head ' + name);
+          const values = this._a[name];
+          if (!values) return null;
+          return { name, kind: s.kind, frameMs: s.frameMs, frames: this._n40, classes: s.classes, values };
+        }
+      }
+      return new TajweedHeads(arrays, 3);
+    }
+    const liveHeads = makeTajweedHeads({
+      log_probs: new Float32Array(3 * 38),
+      inter1_log_probs: new Float32Array(3 * 38),
+      timing_log_probs: new Float32Array(3 * 76),
+      gem: new Float32Array(3 * 76),
+      attr_qalqalah: new Float32Array(3 * 76),
+      conf: new Float32Array(3 * 76),
+      mystery_head: new Float32Array(3 * 76)
+    });
+    eq('the live heads instance has only private keys',
+      Object.keys(liveHeads), ['_a', '_n40', '_names', '_o', '_model', '_spec']);
+    const headChunk = {
+      decoded: { text: '\u0628 i', tokens: [{ id: 3, name: '\u0628' }, { id: 32, name: 'i' }],
+        words: [], settled: 0, isFinal: false },
+      heads: liveHeads
+    };
+    const withHeads = MOD.createQuranLabAdapter({ QuranLab: {}, key: 'k' })._chunkToResult(headChunk);
+    ok('a TajweedHeads instance is not read as an empty object', withHeads.evidence.length > 0);
+    const instNames = withHeads.evidence.map((e) => e.head);
+    eq('every documented head on the instance is evidenced, in order',
+      instNames, ['log_probs', 'inter1_log_probs', 'timing_log_probs', 'gem',
+        'attr_qalqalah', 'conf']);
+    eq('the unknown head on the instance is dropped',
+      instNames.indexOf('mystery_head'), -1);
+    eq('a live head reading says it came from the heads instance',
+      withHeads.evidence.every((e) => e.shape === 'heads-instance'), true);
+    eq('its value is a shape, not an invented number',
+      [withHeads.evidence[0].metric, withHeads.evidence[0].value.kind,
+       withHeads.evidence[0].value.frameMs, withHeads.evidence[0].value.frames,
+       withHeads.evidence[0].value.classes,
+       withHeads.evidence[0].value.valuesType,
+       withHeads.evidence[0].value.valuesLength],
+      ['head_shape', 'ctc', 40, 3, 38, 'Float32Array', 3 * 38]);
+    ok('and it still carries no score or verdict',
+      !('score' in withHeads) && !('verdict' in withHeads) && !('wrong' in withHeads));
 
     // 5f. the adapter must never open a microphone of its own
     const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');

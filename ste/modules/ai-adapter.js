@@ -549,6 +549,59 @@
       return isThenable(got) ? Promise.resolve(got).then(shape) : shape(got);
     }
 
+    /* The heads of one chunk, read from whichever shape the SDK gave.
+
+       The live SDK (github.com/Quran-Lab/tajweedformer-web, web/api/heads.js and
+       sdk4/loader/model.js, read 2026-12-14) does NOT hand back a plain object:
+       chunk.heads is a TajweedHeads instance. Object.keys() on it lists the
+       private fields (_a, _n40, _names, _o, _model, _spec) and no head name —
+       which is exactly why a real chunk read as `heads: {}` and every head was
+       lost. The heads are named by .names, and each one is read through
+       .get(name) → { name, kind, frameMs, frames, classes, values }, values a
+       Float32Array of frames × classes, row-major. A plain object map (the
+       documented 3.x shape, and the tests' fake) is still read as before. */
+    function headEntries(heads) {
+      var out = [];
+      if (!heads || typeof heads !== 'object') return out;
+      var names = null;
+      try { names = heads.names; } catch (e) { names = null; }
+      if (typeof heads.get === 'function' && names && typeof names.length === 'number') {
+        for (var i = 0; i < names.length; i++) {
+          var n = names[i];
+          if (REQUIRED_HEADS.indexOf(n) === -1) continue;   // ignore unknown heads
+          var h = null;
+          try { h = heads.get(n); } catch (e) { h = null; }
+          if (!h || typeof h !== 'object') continue;
+          var v = h.values;
+          out.push({
+            name: n,
+            shape: 'heads-instance',
+            value: {
+              kind: h.kind === undefined ? null : h.kind,
+              frameMs: typeof h.frameMs === 'number' ? h.frameMs : null,
+              frames: typeof h.frames === 'number' ? h.frames : null,
+              classes: typeof h.classes === 'number' ? h.classes : null,
+              valuesType: v && v.constructor ? v.constructor.name : typeof v,
+              valuesLength: v && typeof v.length === 'number' ? v.length : null
+            }
+          });
+        }
+        return out;
+      }
+      Object.keys(heads).forEach(function (name) {
+        if (REQUIRED_HEADS.indexOf(name) === -1) return;   // ignore unknown heads
+        var h = heads[name];
+        // A live chunk (2026-12-14) carried heads: {} — the heads are asked for
+        // when the session is created, and this adapter asks for the defaults.
+        // So a head is only evidence when it is actually here: no entry, no
+        // evidence, and the UI says so instead of showing an empty list.
+        if (h && typeof h === 'object' && typeof h.log_probs !== 'undefined') {
+          out.push({ name: name, shape: 'plain', value: h.log_probs });
+        }
+      });
+      return out;
+    }
+
     /* Turn one SDK chunk into STE's contract, or null if it carries nothing.
        Deliberately conservative: an unrecognised chunk is dropped, never
        guessed at. */
@@ -588,23 +641,15 @@
         };
       }) : [];
 
-      var evidence = [];
-      Object.keys(heads).forEach(function (name) {
-        if (REQUIRED_HEADS.indexOf(name) === -1) return;   // ignore unknown heads
-        var h = heads[name];
-        // A live chunk (2026-12-14) carried heads: {} — the heads are asked for
-        // when the session is created, and this adapter asks for the defaults.
-        // So a head is only evidence when it is actually here: no entry, no
-        // evidence, and the UI says so instead of showing an empty list.
-        if (h && typeof h === 'object' && typeof h.log_probs !== 'undefined') {
-          evidence.push({
-            source: 'ai_model',
-            head: name,
-            metric: 'log_probs',
-            value: h.log_probs,
-            confidence: null
-          });
-        }
+      var evidence = headEntries(heads).map(function (e) {
+        return {
+          source: 'ai_model',
+          head: e.name,
+          metric: e.shape === 'heads-instance' ? 'head_shape' : 'log_probs',
+          value: e.value,
+          shape: e.shape,
+          confidence: null
+        };
       });
 
       /* The live model (2026-12-14) sends tokens as { id, name } where name is an
