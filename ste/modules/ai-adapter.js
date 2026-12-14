@@ -343,6 +343,25 @@
       return out;
     }
 
+    /* The reference's own bounds (Quran Lab sdk4/loader/model.js, read
+       2026-12-14): surah outside 1..114 or an ayah that is not a positive
+       whole number is invalid_argument, and an ayah a surah does not have is
+       invalid_argument too — thrown inside the async lookup, so it rejects.
+       A refusal named by the reference is a fact, not a crash: turn it into a
+       value that says what happened. */
+    function refusal(e) {
+      var code = e && (e.code || e.name) ? (e.code || e.name) : null;
+      var msg = e && e.message ? String(e.message) : String(e);
+      if (code === 'invalid_argument' || /invalid_argument/i.test(msg)) {
+        return { units: null, source: 'invalid_argument', reason: msg };
+      }
+      if (code === 'reference_missing' || /reference_missing/i.test(msg)) {
+        return { units: null, source: 'not_downloaded',
+          reason: 'the reference is not on this device yet; call fetchReference() once' };
+      }
+      return { units: null, source: 'error', reason: msg, code: code };
+    }
+
     function expectedUnits(surah, ayah) {
       var ref = model && model.reference;
       if (!ref) return null;
@@ -353,10 +372,14 @@
           reason: 'call fetchReference() once; the reference is not part of the first download' };
       }
       var got = null;
-      if (typeof ref.units === 'function') got = ref.units(surah, ayah);
-      else if (typeof ref.ayah === 'function') got = ref.ayah(surah, ayah);
-      else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
-      else if (ref[surah] !== undefined) got = ref[surah][ayah];
+      try {
+        if (typeof ref.units === 'function') got = ref.units(surah, ayah);
+        else if (typeof ref.ayah === 'function') got = ref.ayah(surah, ayah);
+        else if (typeof ref.get === 'function') got = ref.get(surah, ayah);
+        else if (ref[surah] !== undefined) got = ref[surah][ayah];
+      } catch (e) {
+        return refusal(e);
+      }
       if (got === null || typeof got === 'undefined') return null;
       /* The live reference's units() is ASYNC: it returned a Promise, and
          Object.keys() on a Promise is [] with a prototype of
@@ -367,6 +390,8 @@
           if (v === null || typeof v === 'undefined') return null;
           lastRawReference = v;
           return recogniseUnits(v);
+        }, function (e) {
+          return refusal(e);
         });
       }
       lastRawReference = got;
@@ -382,10 +407,13 @@
     function recogniseUnits(got) {
       // A plain array …
       if (Array.isArray(got)) return { units: got.slice(), source: 'array' };
-      // … objects with a units array …
+      // … objects with a units array. The live shape (sdk4/loader/model.js)
+      // is { units: number[], words: number[], wordCount } where `words` is
+      // the word index of each unit, not text.
       if (got && Array.isArray(got.units)) {
         return { units: got.units,
           words: Array.isArray(got.words) ? got.words : null,
+          wordCount: typeof got.wordCount === 'number' ? got.wordCount : null,
           source: 'object.units' };
       }
       // … or an array-LIKE object: a numeric length and indexed access.
@@ -455,7 +483,8 @@
        crossAyah() return Promises too. A value, or a Promise of one. */
     function unwrap(got, check) {
       if (isThenable(got)) {
-        return Promise.resolve(got).then(function (v) { return check(v); });
+        return Promise.resolve(got).then(function (v) { return check(v); },
+          function () { return null; });
       }
       return check(got);
     }
@@ -464,8 +493,10 @@
     function expectedWords(surah, ayah) {
       var ref = model && model.reference;
       if (!ref || ref.isDownloaded === false || typeof ref.words !== 'function') return null;
-      return unwrap(ref.words(surah, ayah), function (got) {
-        return Array.isArray(got) ? got : null;
+      var got;
+      try { got = ref.words(surah, ayah); } catch (e) { return null; }
+      return unwrap(got, function (v) {
+        return Array.isArray(v) ? v : null;
       });
     }
 
@@ -473,8 +504,10 @@
     function crossesAyah(surah, ayah) {
       var ref = model && model.reference;
       if (!ref || ref.isDownloaded === false || typeof ref.crossAyah !== 'function') return null;
-      return unwrap(ref.crossAyah(surah, ayah), function (got) {
-        return typeof got === 'boolean' ? got : null;
+      var got;
+      try { got = ref.crossAyah(surah, ayah); } catch (e) { return null; }
+      return unwrap(got, function (v) {
+        return typeof v === 'boolean' ? v : null;
       });
     }
 
@@ -509,7 +542,8 @@
     function reference(surah, ayah) {
       function shape(e) {
         if (!e || !Array.isArray(e.units)) return null;
-        return { units: e.units, words: e.words || null };
+        return { units: e.units, words: e.words || null,
+          wordCount: typeof e.wordCount === 'number' ? e.wordCount : null };
       }
       var got = expectedUnits(surah, ayah);
       return isThenable(got) ? Promise.resolve(got).then(shape) : shape(got);

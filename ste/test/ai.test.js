@@ -586,14 +586,87 @@ function load() {
       const localTags = [...pageHtml.matchAll(/<script src="([^"]+)"/g)]
         .map((m) => m[1]).filter((src) => !/^https?:/.test(src));
       ok('every local script on the test page is cache-busted',
-        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.3$/.test(src)),
+        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.4$/.test(src)),
         localTags.length + ' tags');
       ok('and the probe says which build answered',
-        pageHtml.indexOf("build: '20261214.3'") > -1);
+        pageHtml.indexOf("build: '20261214.4'") > -1);
       ok('and the probe awaits the reference before describing it',
         pageHtml.indexOf('Promise.all([') > -1 &&
         pageHtml.indexOf('describe(adapter.expectedUnits(1, 1))') === -1);
     }
+
+    /* The live SDK (github.com/Quran-Lab/tajweedformer-web sdk4/loader/model.js,
+       read 2026-12-14): units() resolves { units: number[], words: number[],
+       wordCount }, rejects invalid_argument for a surah outside 1..114 or an
+       ayah the surah does not have, and rejects reference_missing before
+       fetch. The probe called expectedUnits(115, 1) and the raw rejection
+       surfaced as "invalid_argument" — one refusal hid four answers. */
+    const sdkShapeAdapter = MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create: () => Promise.resolve({
+            model: () => Promise.resolve({
+              tokens: ['', '|', 'a', '\u0628', 'i'], sampleClips: [],
+              calibration: { heads: {} },
+              listen: () => Promise.resolve({ chunks: {} }),
+              reference: (function () {
+                var done = false;
+                var ERR = function (code, message) {
+                  var e = new Error(message || code); e.code = code; return e;
+                };
+                return {
+                  get isDownloaded() { return done; },
+                  fetch: () => { done = true; return Promise.resolve(); },
+                  units: (sg, ay) => {
+                    if (!Number.isInteger(sg) || sg < 1 || sg > 114) {
+                      return Promise.reject(ERR('invalid_argument',
+                        'surah ' + sg + ' is not 1 to 114'));
+                    }
+                    if (!done) return Promise.reject(ERR('reference_missing'));
+                    if (sg === 1 && ay === 1) {
+                      return Promise.resolve({
+                        units: [3, 32, 13, 25],
+                        words: [0, 0, 0, 0],
+                        wordCount: 1
+                      });
+                    }
+                    return Promise.reject(ERR('invalid_argument',
+                      'surah ' + sg + ' has no ayah ' + ay));
+                  },
+                  words: (sg, ay) => {
+                    if (sg === 115) return Promise.reject(ERR('invalid_argument'));
+                    return Promise.resolve([{ units: [3], wordIndex: 0 }]);
+                  },
+                  crossAyah: () => Promise.resolve(false),
+                  names: () => Promise.resolve(['a', 'b'])
+                };
+              })()
+            })
+          })
+        }
+      },
+      key: 'k'
+    });
+    await sdkShapeAdapter.load();
+    await sdkShapeAdapter.fetchReference();
+    const live = await sdkShapeAdapter.expectedUnits(1, 1);
+    eq('the live shape is units + word index of each unit + wordCount',
+      [live.source, live.units, live.words, live.wordCount],
+      ['object.units', [3, 32, 13, 25], [0, 0, 0, 0], 1]);
+    eq('the numeric unit ids pass through unitIds unchanged',
+      sdkShapeAdapter.unitIds(live.units).ids, [3, 32, 13, 25]);
+    const outOfRange = await sdkShapeAdapter.expectedUnits(115, 1);
+    eq('a surah the reference refuses is a named refusal, not a crash',
+      [outOfRange.units, outOfRange.source], [null, 'invalid_argument']);
+    ok('and the refusal carries the reference\'s own words',
+      /1 to 114/.test(outOfRange.reason), outOfRange.reason);
+    const noSuchAyah = await sdkShapeAdapter.expectedUnits(2, 282);
+    eq('an ayah the surah does not have is also a named refusal',
+      [noSuchAyah.units, noSuchAyah.source], [null, 'invalid_argument']);
+    eq('a refused words() lookup is null, not an unhandled rejection',
+      await sdkShapeAdapter.expectedWords(115, 1), null);
+    eq('words() of a good ayah passes through',
+      (await sdkShapeAdapter.expectedWords(1, 1)).length, 1);
 
     // an ayah the reference has, but in a shape this code does not know
     const oddAdapter = MOD.createQuranLabAdapter({

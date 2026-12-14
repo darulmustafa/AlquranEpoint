@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 112 + 50 + 61 + 44 = 558 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 119 + 50 + 61 + 44 = 565 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **112** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **119** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -729,7 +729,7 @@ ALL CHECKS PASSED
 ### `ai.test.js`
 
 ```
-Phase 5 AI adapter tests: 112/112 passed
+Phase 5 AI adapter tests: 119/119 passed
 ALL CHECKS PASSED
 ```
 
@@ -1061,7 +1061,7 @@ reference does not have, and — critically — that an async lookup is a thenab
 until awaited and that the raw value recorded afterwards is the array.
 
 **Suites after this work:** ai 109, all others unchanged. Total
-**144 + 91 + 56 + 112 + 50 + 61 + 44 = 558**.
+**144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
 
 **What is still not known:** the resolved units of a live 1:1 have NOT been
 observed yet — the probe must be re-run in the page. The docs' worked example
@@ -1089,10 +1089,52 @@ Three new checks in the ai suite guard this: all local script tags are
 cache-busted with the same stamp, the probe emits its build, and the probe
 awaits the reference before describing it (no synchronous
 `describe(adapter.expectedUnits(...))` left). ai 109 → 112; total
-**144 + 91 + 56 + 112 + 50 + 61 + 44 = 558**.
+**144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
 
 **Still unobserved:** the resolved live units for 1:1 (docs say 24 ids
 `[3,32,13,25,32,1,24,...,25]`). The next probe run must first show
 `build: "20261214.3"` and `adapterApi` containing `unitIds`; only then is its
 `units1_1` a measurement of the new code. `chunk.heads` remains `{}` — nothing
 scorable yet.
+
+## The fourth look: the live reference's real contract
+
+The probe on the new code answered `invalid_argument`. Reading the SDK's own
+source — `github.com/Quran-Lab/tajweedformer-web`, `sdk4/loader/model.js`
+makeReference() and `web/api/model.js` makeReference(), fetched 2026-12-14 —
+settled it:
+
+- `units(surah, ayah)` is async and **resolves `{ units: number[], words:
+  number[], wordCount }`** — `words` is the word index of each unit, NOT words.
+  The docs' "unit ids and words only" is this table.
+- It **rejects `invalid_argument`** for a `surah` outside 1..114, an ayah that
+  is not a positive whole number, or an ayah the surah does not have
+  (`surah N has no ayah M`).
+- It **rejects `reference_missing`** before `fetch()`.
+- `words()` resolves `TajweedReferenceWord[]` (objects: units, flags, madd,
+  forms, stoppableAfter); `crossAyah()` a boolean; `names()` the wajh names.
+
+The probe asked `expectedUnits(115, 1)`: surah 115 does not exist, the SDK
+rejected, and `Promise.all` failed as a whole — one out-of-range probe hid the
+four good answers. That was never a key, network or load problem.
+
+Fixed in `ste/modules/ai-adapter.js`: an async lookup that rejects is read as
+a value with `unitIds: null` and `source: 'invalid_argument'` (or
+`'not_downloaded'` for `reference_missing`, or `'error'` + code otherwise),
+with the reference's own message in `reason`; `words()`/`crossAyah()`
+rejections become `null`; `wordCount` is passed through on the `object.units`
+shape; and the numeric ids pass through `unitIds` unchanged. The probe
+(`ste/ste-test.html`) now settles each lookup separately (`settled(fn)`) and
+reports `{ refused, message }` per lookup, so no single refusal can hide the
+rest; build stamp moved to `20261214.4`.
+
+New checks (ai 112 → 119): the live `{units, words, wordCount}` shape, numeric
+ids through `unitIds`, `invalid_argument` for surah 115 and for an ayah the
+surah lacks (named refusal, with the SDK's words), a rejected `words()` as
+`null`. Total **144 + 91 + 56 + 119 + 50 + 61 + 44 = 565**.
+
+**Still unobserved:** the resolved live units for 1:1. The probe must now
+return `build: "20261214.4"`, `units1_1.source: "object.units"`, and
+`ids1_1.ids` equal to `[3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,11,31,7,35,25]`
+(the docs' 24 ids with `|` = 1 at 5, 10, 18). Until that is seen, it is not a
+measurement. `chunk.heads` still `{}` — nothing scorable.
