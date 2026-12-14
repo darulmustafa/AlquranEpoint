@@ -250,6 +250,9 @@
     save('aqk-last', state.lastReading);
     renderAyahs();
     updateReaderNav();
+    $('ayahsContainer').querySelectorAll('.w').forEach(function (sp) {
+      sp.classList.remove('match', 'uncertain', 'current');
+    });
     tracker.setTarget(trackerWords);
     resetTrackerUI();
     if (scrollTarget && state.current.ayahs.length) {
@@ -260,6 +263,8 @@
         target.scrollIntoView({ block: 'center', behavior: 'smooth' });
         target.classList.add('playing');
         setTimeout(function () { target.classList.remove('playing'); }, 2200);
+        var firstSpan = target.querySelector('.w[data-w]');
+        if (firstSpan) tracker.setPosition(+firstSpan.dataset.w);
       }
     }
   }
@@ -374,52 +379,74 @@
       var btn = $('micBtn');
       btn.classList.toggle('listening', st === 'listening');
       btn.textContent = st === 'listening' ? '⏹' : '🎤';
-      if (st === 'error') toast(msg);
+      // A "listening but nothing recognised" state is a device/browser issue,
+      // not a recitation issue — surface the help box instead of a silent page.
+      var stalled = st === 'listening' && /শনাক্ত হচ্ছে না|শোনা যাচ্ছে না/.test(msg);
+      $('trackerHint').hidden = !stalled;
+      if (stalled && $('transcriptPanel').hidden) $('transcriptPanel').hidden = false;
+      if (st === 'error') { toast(msg); $('trackerHint').hidden = false; }
     },
     onAlign: function (res) {
       var spans = $('ayahsContainer').querySelectorAll('.w[data-w]');
-      var lastMatch = -1;
-      var heardSoFar = res.heard || 0;
 
-      spans.forEach(function (sp, i) {
+      // cls[] comes from the local-window alignment:
+      //   'match'     → recognizer matched this Quran word  → green
+      //   'uncertain' → word covered by an unmatched/other recognised word
+      //   'pending'   → not reached yet → stays neutral
+      // A mismatch is NEVER shown as an error; speech output is not proof.
+      var current = res.pos;
+      if (current === null || current === undefined) current = -1;
+
+      for (var i = 0; i < spans.length; i++) {
         var c = res.cls[i] || 'pending';
-        sp.classList.remove('match', 'error', 'uncertain', 'current');
-        // i < heardSoFar  → recognizer has passed this position: alignment is
-        //                   meaningful, but still NOT a tajweed judgement, so
-        //                   no green/red claim is shown.
-        // i >= heardSoFar → not reached yet: stay neutral.
-        if (i < heardSoFar && c !== 'pending') sp.classList.add('uncertain');
-        if (c === 'match') lastMatch = i;
-      });
-
-      var nextSpan = spans[heardSoFar];
+        var cls = spans[i].classList;
+        cls.remove('uncertain');
+        // Green is sticky within the session: alignment only looks at a local
+        // window, so returning green for words outside it would flicker.
+        if (c === 'match' || cls.contains('match')) {
+          cls.add('match');
+        } else if (c === 'uncertain') {
+          cls.add('uncertain');
+        }
+        cls.remove('current');
+      }
+      var nextSpan = current >= 0 ? spans[current] : null;
       if (nextSpan) nextSpan.classList.add('current');
 
-      if (lastMatch > -1) {
-        var ai = wordAyah[lastMatch];
-        if (ai !== tracker._lastAyah) {
-          tracker._lastAyah = ai;
-          var el = $('ayahsContainer').children[ai];
-          if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
-      }
       var readingAyah = -1;
       if (nextSpan) readingAyah = wordAyah[+nextSpan.dataset.w];
-      else if (lastMatch > -1) readingAyah = wordAyah[lastMatch];
+      else if (res.matched > 0) {
+        var lastMatch = res.cls.lastIndexOf('match');
+        if (lastMatch > -1) readingAyah = wordAyah[lastMatch];
+      }
       document.querySelectorAll('.ayah').forEach(function (el, i) {
         el.classList.toggle('reading', i === readingAyah);
       });
+      if (readingAyah > -1 && readingAyah !== tracker._lastAyah) {
+        tracker._lastAyah = readingAyah;
+        var ayahEl = $('ayahsContainer').children[readingAyah];
+        if (ayahEl) ayahEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
 
-      // Only "spoken words heard" is a real measurement. Accuracy is never
-      // claimed because ASR output cannot prove correct pronunciation.
-      setText('stHeard', heardSoFar);
-      setText('stAligned', res.aligned || 0);
+      // Numbers we can honestly report: words heard, Quran words matched.
+      setText('stHeard', res.heard || 0);
+      setText('stMatched', res.matched || 0);
       setText('stAcc', 'যাচাই হয়নি');
       $('extraWords').textContent = res.extra.length
-        ? 'অতিরিক্ত শোনা শব্দ: ' + res.extra.join(' ') : '';
+        ? 'অতিরিক্ত/অমিল শোনা শব্দ: ' + res.extra.join(' ') : '';
+      if (!res.accepted && res.heard > 0) {
+        $('trackerStatus').textContent =
+          'শব্দ শুনছি, কিন্তু এই আয়াতের সঙ্গে মিলছে না — আয়াতের শুরুর দিক থেকে পড়ুন বা 🔖 বুকমার্ক দিয়ে জায়গা ঠিক করুন।';
+      }
+    },
+    onProgress: function (p) {
+      // Live counter: the recogniser heard this many words (final ones only).
+      setText('stHeard', p.heard || 0);
+      setText('stLive', p.interim || 0);
     },
     onTranscript: function (all, finalText) {
       $('transcriptText').textContent = all || '—';
+      if (!$('transcriptPanel').hidden) $('transcriptPanel').hidden = false;
     }
   });
 
@@ -430,7 +457,8 @@
 
   function resetTrackerUI() {
     tracker._lastAyah = -1;
-    setText('stHeard', 0); setText('stAligned', 0); setText('stAcc', 'যাচাই হয়নি');
+    setText('stHeard', 0); setText('stLive', 0); setText('stMatched', 0); setText('stAcc', 'যাচাই হয়নি');
+    $('trackerHint').hidden = true;
     $('transcriptText').textContent = '—'; $('extraWords').textContent = '';
     if (!tracker.supported) {
       $('micBtn').disabled = true;

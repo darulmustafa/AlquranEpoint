@@ -1,130 +1,219 @@
 /* ============================================================
    AL QURAN KAREEM — tracker.js
-   Microphone Quran Tracker
+   Microphone "where am I reading" tracker (experimental)
    ------------------------------------------------------------
-   ENGINE 1 (implemented): Text Matching Engine
-     Speech Recognition (ar-SA) → Normalization → Needleman–Wunsch
-     word alignment → green/red/yellow highlighting.
-   ENGINE 2 (roadmap): Recitation Analysis (tajweed/makhraj)
-     — NOT claimed as working; needs a trained audio model.
+   ENGINE 1 (this file) — word tracking
+     Speech Recognition (ar-SA) → normalize → sequential local alignment
+     → green highlight on the words the recogniser matched, so the reader
+       can follow along on screen.
+
+     WHAT IT DOES NOT DO: it cannot judge tajweed, makhraj, madd, gunna or
+     pronunciation quality. The browser only returns unvocalised text, and a
+     text match proves nothing about how a letter was articulated. Any
+     "accuracy" number would be invented, so none is reported.
+
+   ENGINE 2 (not implemented) — tajweed / makhraj / madd analysis
+     Needs a phoneme + sifaat model trained on recitation, expert-labelled
+     data and a fixed riwayah. See docs/RECITATION_ANALYSIS.md.
    ============================================================ */
 (function (global) {
   'use strict';
 
   /* ---------- Arabic normalization ---------- */
-  // Two forms are kept per word:
-  //   cleanToken()  → letters only, tashkeel removed, letter forms unified.
-  //                   Used for display/indexing, NOT for judging recitation.
-  //   spokenToken() → tashkeel removed but harakat-aware: every vowel moves
-  //                   would first be converted to a base letter, so a wrong
-  //                   vowel survives as a different letter.
-  //
-  // The speech engine returns unvocalised text. You cannot compare a vocalised
-  // word with an unvocalised one, so we compare a *broad phonetic* form:
-  //   - short vowels (fatha/damma/kasra) are dropped, because the speech
-  //     engine never returns them; long vowels keep their letter (قَالَ → قال),
-  //   - shadda/sukun/madda and tanwin are dropped (no extra consonant),
-  //   - hamza carriers (أ إ آ ٱ ؤ ئ) are unified to one alif so a plain ا
-  //     is not counted as a mistake,
-  //   - ة → ه and ى → ي as usual.
-  // Consequence: the comparison is a *word-following / gross-order* check.
-  // Glottal-stop and vowel-length errors are deliberately NOT judged.
+  // cleanToken()  → letters only, tashkeel removed, letter forms unified.
+  //                 Display / indexing form. Not for judging recitation.
+  // spokenToken() → tashkeel removed, long vowels kept as letters
+  //                 (قَالَ → قال), hamza carriers unified. This is the form
+  //                 compared with speech-engine output, which never contains
+  //                 short vowels.
   var DIACRITICS = /[\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0640]/g;
   var TANWEEN = /[\u064B\u064C\u064D]/g;
 
   function cleanToken(t) {
     return String(t || '')
       .replace(DIACRITICS, '')
-      .replace(/[أإآٱ]/g, 'ا')   // alef forms → ا
-      .replace(/ة/g, 'ه')         // ta marbuta → ha
-      .replace(/ى/g, 'ي')         // alef maksura → ya
-      .replace(/ؤ/g, 'و')         // hamza on waw → waw
-      .replace(/ئ/g, 'ي')         // hamza on ya → ya
-      .replace(/[^\u0621-\u064A]/g, ''); // keep Arabic letters only
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي')
+      .replace(/[^\u0621-\u064A]/g, '');
   }
 
   function spokenToken(t) {
     return String(t || '')
-      .replace(TANWEEN, '')                   // tanwin = case ending
-      .replace(/[\u064E\u064F\u0650]/g, '')  // short vowels: not in ASR output
+      .replace(TANWEEN, '')                     // tanwin = case ending, not heard
+      .replace(/[\u064E\u064F\u0650]/g, '')     // short vowels: ASR never returns them
       .replace(/[\u0651\u0652\u0653-\u0655\u0640]/g, '') // shadda, sukun, madda, tatweel
-      .replace(/[أإآٱ]/g, 'ا')                // hamza carriers → one alif
+      .replace(/[أإآٱ]/g, 'ا')                  // hamza carriers → one alif
       .replace(/ة/g, 'ه').replace(/ى/g, 'ي')
       .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ء/g, '')
       .replace(/[^\u0621-\u064A]/g, '');
   }
 
+  function tokenizeArabic(text) {
+    return String(text || '').split(/\s+/).map(cleanToken).filter(function (w) { return w.length > 0; });
+  }
   function tokenizeSpoken(text) {
     return String(text || '').split(/\s+/).map(spokenToken).filter(function (w) { return w.length > 0; });
   }
 
-  // Legacy helper kept for backwards compatibility (display/index form only).
-  // Recitation comparison must use tokenizeSpoken().
-  function tokenizeArabic(text) {
-    return String(text || '')
-      .split(/\s+/)
-      .map(cleanToken)
-      .filter(function (w) { return w.length > 0; });
+  /* ---------- Word comparison ----------
+     Speech engines spell Quranic words slightly differently from the Uthmani
+     text (العالمين vs العلمين, مالك vs ملك, الرحمن vs الرحمان). Exact equality
+     alone would leave correctly recited words unmatched, so a match allows a
+     tiny edit distance between the same word. Still word-level only. */
+  function editDistance(a, b, limit) {
+    var n = a.length, m = b.length;
+    if (Math.abs(n - m) > limit) return limit + 1;
+    var prev = [], cur = [], i, j, t;
+    for (j = 0; j <= m; j++) prev[j] = j;
+    for (i = 1; i <= n; i++) {
+      cur[0] = i;
+      var rowMin = cur[0];
+      for (j = 1; j <= m; j++) {
+        var cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (cur[j] < rowMin) rowMin = cur[j];
+      }
+      if (rowMin > limit) return limit + 1;
+      t = prev; prev = cur; cur = t;
+    }
+    return prev[m];
   }
 
-  /* ---------- Needleman–Wunsch word alignment ----------
-     target: normalized Quran words (screen)
-     rec:    normalized recognized words (speech)
-     Returns per-target-word class: 'match' | 'error' | 'uncertain' | 'pending'
-     plus 'extra' recognized words that have no counterpart.          */
-  function alignWords(target, rec) {
-    var n = target.length, m = rec.length;
-    var MATCH = 2, MISMATCH = -1, GAP = -2;
-    var dp = [], bt = [], i, j;
-    for (i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); bt.push(new Array(m + 1).fill('')); }
-    for (i = 1; i <= n; i++) { dp[i][0] = dp[i - 1][0] + GAP; bt[i][0] = 'U'; }
-    for (j = 1; j <= m; j++) { dp[0][j] = dp[0][j - 1] + GAP; bt[0][j] = 'L'; }
+  function wordsSimilar(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (a.charCodeAt(0) !== b.charCodeAt(0)) return false;   // different first letter
+    var A = a.replace(/^ال/, ''), B = b.replace(/^ال/, '');
+    if (A === B) return true;
+    var L = Math.max(A.length, B.length);
+    if (L < 3) return false;
+    if (Math.abs(A.length - B.length) > 1) return false;
+    var allowed = L <= 5 ? 1 : 2;
+    return editDistance(A, B, allowed) <= allowed;
+  }
+
+  function sameWord(a, b) { return a === b || wordsSimilar(a, b); }
+
+  /* ---------- Needleman–Wunsch on a small window ----------
+     target[from..to) vs recognised words.
+     Returns per-target-word class ('match' | 'uncertain' | 'pending') plus the
+     index of the last word the recogniser connected to. Unmatched words are
+     'uncertain', never 'error': recogniser polarity is not reliable enough to
+     call a mistake. */
+  // A missing word (gap) must cost LESS than a wrong pairing, otherwise the
+  // aligner pads the tail with junk "mismatches" and drags the cursor forward.
+  var HIT = 1.0, MISS = -1.2, GAP = -1.0;
+
+  function alignWindow(target, from, to, rec) {
+    var T = target.slice(from, to);
+    var n = T.length, m = rec.length;
+    var i, j;
+    if (!n || !m) return { cls: new Array(n).fill('pending'), extra: rec.slice(), matched: 0, mismatched: 0, score: 0, lastAligned: -1 };
+    var dp = [], bt = [];
+    for (i = 0; i <= n; i++) { dp.push(new Float64Array(m + 1)); bt.push(new Uint8Array(m + 1)); }
+    for (i = 1; i <= n; i++) { dp[i][0] = dp[i - 1][0] + GAP; bt[i][0] = 1; }
+    for (j = 1; j <= m; j++) { dp[0][j] = dp[0][j - 1] + GAP; bt[0][j] = 2; }
+    // TIE = tiny decay per target index: when two places explain the same
+    // words equally well (e.g. الرحمن الرحيم appears twice), the earlier one
+    // wins instead of an arbitrary later duplicate.
+    var TIE = 1e-4;
     for (i = 1; i <= n; i++) {
+      var ti = T[i - 1], rowPrev = dp[i - 1], row = dp[i], btRow = bt[i];
+      var hitHere = HIT - i * TIE;
       for (j = 1; j <= m; j++) {
-        var s = (target[i - 1] === rec[j - 1]) ? MATCH : MISMATCH;
-        var d = dp[i - 1][j - 1] + s, u = dp[i - 1][j] + GAP, l = dp[i][j - 1] + GAP;
-        if (d >= u && d >= l) { dp[i][j] = d; bt[i][j] = 'D'; }
-        else if (u >= l)      { dp[i][j] = u; bt[i][j] = 'U'; }
-        else                  { dp[i][j] = l; bt[i][j] = 'L'; }
+        var s = sameWord(ti, rec[j - 1]) ? hitHere : MISS;
+        var d = rowPrev[j - 1] + s, u = rowPrev[j] + GAP, l = row[j - 1] + GAP;
+        if (d >= u && d >= l) { row[j] = d; btRow[j] = 0; }
+        else if (u >= l) { row[j] = u; btRow[j] = 1; }
+        else { row[j] = l; btRow[j] = 2; }
       }
     }
-    var cls = new Array(n).fill('pending');
-    var extra = [];
+    var cls = new Array(n);
+    for (i = 0; i < n; i++) cls[i] = 'pending';
+    var extra = [], matched = 0, mismatched = 0, lastAligned = -1;
     i = n; j = m;
     while (i > 0 || j > 0) {
-      var b = bt[i][j];
-      if (i > 0 && j > 0 && b === 'D') {
-        cls[i - 1] = (target[i - 1] === rec[j - 1]) ? 'match' : 'error';
+      var b = (i > 0 && j > 0) ? bt[i][j] : (i > 0 ? 1 : 2);
+      if (b === 0 && i > 0 && j > 0) {
+        if (sameWord(T[i - 1], rec[j - 1])) { cls[i - 1] = 'match'; matched++; }
+        else { cls[i - 1] = 'uncertain'; mismatched++; }
+        if (i - 1 > lastAligned) lastAligned = i - 1;
         i--; j--;
-      } else if (i > 0 && (j === 0 || b === 'U')) {
-        cls[i - 1] = 'uncertain'; // skipped / not yet reached — NOT an error
-        i--;
+      } else if (b === 1 && i > 0) {
+        i--;                      // skipped Quran word stays 'pending'
       } else if (j > 0) {
-        extra.push(rec[j - 1]);   // recognized word with no counterpart
-        j--;
+        extra.push(rec[j - 1]); j--;
       } else { break; }
     }
     extra.reverse();
-    var stats = { match: 0, error: 0, uncertain: 0, pending: 0 };
-    cls.forEach(function (c) { stats[c]++; });
-    // NOTE: stats.accuracy is an internal alignment ratio, NOT an accuracy
-    // claim. The UI must not display it as verified correctness.
-    stats.accuracy = null;
-    return { cls: cls, extra: extra, stats: stats };
+    return { cls: cls, extra: extra, matched: matched, mismatched: mismatched, score: dp[n][m], lastAligned: lastAligned };
   }
 
-  /* ---------- Tracker (Speech Recognition wrapper) ---------- */
+  /* ---------- One-shot alignment around a known position ----------
+     Kept for tests/tools. The live tracker uses small sequential windows. */
+  function alignRecitation(target, rec, opts) {
+    opts = opts || {};
+    var n = target.length, m = rec.length;
+    var out = {
+      cls: new Array(n).fill('pending'),
+      extra: [], heard: m, matched: 0, aligned: 0, accepted: false,
+      pos: (typeof opts.pos === 'number' ? opts.pos : null),
+      stats: { match: 0, error: 0, uncertain: 0, pending: n, accuracy: null }
+    };
+    if (!n || !m) return out;
+    var from = (typeof opts.pos === 'number' && opts.pos !== null) ? Math.max(0, opts.pos - 4) : 0;
+    var to = Math.min(n, from + m + 30);
+    var win = alignWindow(target, from, to, rec);
+    var covered = win.matched + win.mismatched;
+    out.accepted = m > 0 && win.matched >= Math.ceil(m * 0.4) && covered >= Math.ceil(m * 0.5);
+    out.extra = win.extra;
+    if (out.accepted) {
+      for (var k = 0; k < win.cls.length; k++) out.cls[from + k] = win.cls[k];
+      out.matched = win.matched;
+      out.pos = from + win.lastAligned + 1;
+    }
+    var st = { match: 0, error: 0, uncertain: 0, pending: 0 };
+    for (var q = 0; q < n; q++) st[out.cls[q]]++;
+    out.stats = st;
+    out.aligned = st.match + st.uncertain;
+    return out;
+  }
+
+  /* ---------- Tracker (Speech Recognition wrapper) ----------
+     Sequential design: each recogniser update is aligned against a SMALL
+     window around the cursor, never against the whole page. Re-aligning a
+     growing transcript against a 6000-word page made the cursor jump to
+     distant look-alike phrases; that bug is what made highlighting appear
+     broken. */
+  var CHUNK_MAX = 40;        // spoken words per alignment step
+  var LOOKBACK = 4;          // words before the cursor kept in the window
+  var LOOKAHEAD_MIN = 24;    // window size when little is spoken
+  var RELOCATE_MIN = 14;     // words needed before we search the whole page
+  var TRANSCRIPT_KEEP = 60;  // words shown in the transcript panel
+
   function QuranTracker(callbacks) {
     this.cb = callbacks || {};
     var SR = global.SpeechRecognition || global.webkitSpeechRecognition;
     this.supported = typeof SR === 'function';
     this.recognition = null;
     this.listening = false;
+
     this.targetWords = [];
-    this.committedWords = [];   // final results (persist across auto-restarts)
-    this.interimWords = [];     // current interim result
+    this._pos = null;            // cursor: index of the next word to read
+    this._cls = [];              // sticky per-word class, survives ticks
+    this._pending = [];          // final words not yet consumed
+    this._interim = [];          // provisional words of the current result
+    this._sessionFinals = [];    // finals of the current recognition session
+    this._baseFinals = [];       // finals heard before an auto-restart
+    this.heardTotal = 0;         // words the recogniser produced (session)
+
     this._alignTimer = null;
     this._restartTimer = null;
+    this._silenceTimer = null;
+
     if (this.supported) {
       var rec = new SR();
       rec.lang = 'ar-SA';
@@ -142,9 +231,23 @@
   // words must already be in spokenToken() form (see QuranText.spokenToken).
   QuranTracker.prototype.setTarget = function (words) {
     this.targetWords = words || [];
-    this.committedWords = [];
-    this.interimWords = [];
-    this._scheduleAlign();
+    this._cls = new Array(this.targetWords.length).fill('pending');
+    this._pending = [];
+    this._interim = [];
+    this.heardTotal = 0;
+    this._pos = null;
+    this._consumedInSession = 0;
+    this._emit();
+  };
+
+  // Remember the reader's place (e.g. after a bookmark jump).
+  QuranTracker.prototype.setPosition = function (pos) {
+    if (typeof pos === 'number' && pos >= 0) {
+      this._pos = pos;
+      this._pending = [];
+      this._interim = [];
+      this._emit();
+    }
   };
 
   QuranTracker.prototype.start = function () {
@@ -154,52 +257,99 @@
     }
     if (this.listening) return true;
     this.listening = true;
-    try { this.recognition.start(); }
-    catch (e) { /* already started */ }
+    this._pos = null;
+    this._pending = [];
+    this._interim = [];
+    this._sessionFinals = [];
+    this._baseFinals = [];
+    this.heardTotal = 0;
+    this._consumedInSession = 0;
+    this._cls = new Array(this.targetWords.length).fill('pending');
+    this._watchSilence(true);
+    try { this.recognition.start(); } catch (e) { /* already started */ }
     this._status('listening', 'শুনছি… তিলাওয়াত শুরু করুন');
     return true;
   };
 
   QuranTracker.prototype.stop = function () {
     this.listening = false;
+    this._watchSilence(false);
     if (this._restartTimer) { clearTimeout(this._restartTimer); this._restartTimer = null; }
     if (this.recognition) { try { this.recognition.stop(); } catch (e) {} }
     this._status('idle', 'ট্র্যাকার বন্ধ — মাইক্রোফোন চাপুন');
   };
 
+  /* If the recogniser is on but returns nothing, say so plainly — otherwise the
+     reader sees an idle page and assumes the app is broken. */
+  QuranTracker.prototype._watchSilence = function (on) {
+    var self = this;
+    if (this._silenceTimer) { clearTimeout(this._silenceTimer); this._silenceTimer = null; }
+    if (!on) return;
+    this._silenceTimer = setTimeout(function () {
+      if (!self.listening) return;
+      if (self.heardTotal === 0 && self._interim.length === 0 && self.cb.onStatus) {
+        self.cb.onStatus('listening',
+          'শব্দ শনাক্ত হচ্ছে না — ফোনের Speech Recognition (Google) আরবি চিনছে কি না দেখুন; ' +
+          'মাইক মুখের কাছে ধরে স্পষ্ট করে পড়ুন।');
+      }
+    }, 9000);
+  };
+
+  /* Chrome re-sends the whole result list on every event (already-final items
+     stay final and are included again). Appending only ev.resultIndex therefore
+     duplicated every final phrase — 14 recited words were counted as 29, which
+     broke tracking. Both lists are rebuilt from the event instead. */
   QuranTracker.prototype._onResult = function (ev) {
-    var interim = [];
-    for (var i = ev.resultIndex; i < ev.results.length; i++) {
+    var finals = [], interim = [];
+    for (var i = 0; i < ev.results.length; i++) {
       var res = ev.results[i];
-      var words = tokenizeSpoken(res[0].transcript);   // same form as the target
-      if (res.isFinal) { this.committedWords = this.committedWords.concat(words); }
-      else { interim = interim.concat(words); }
+      if (!res || !res[0]) continue;
+      var words = tokenizeSpoken(res[0].transcript);
+      if (res.isFinal) finals = finals.concat(words);
+      else interim = interim.concat(words);
     }
-    this.interimWords = interim;
+    var before = this._sessionFinals.length;
+    this._sessionFinals = this._baseFinals.concat(finals);
+    // Only the *new* finals count, and the silent-status probe counts what has
+    // actually been produced (so "no speech detected" stays truthful).
+    var fresh = this._sessionFinals.length - before;
+    if (fresh > 0) this.heardTotal += fresh;
+    this._interim = interim;
+    if (this.cb.onProgress) this.cb.onProgress({ heard: this.heardTotal, interim: interim.length });
     this._scheduleAlign();
     if (this.cb.onTranscript) {
-      this.cb.onTranscript(
-        this.committedWords.concat(this.interimWords).join(' '),
-        this.committedWords.join(' ')
-      );
+      var shown = this._sessionFinals.slice(-TRANSCRIPT_KEEP).concat(this._interim);
+      this.cb.onTranscript(shown.join(' '));
     }
   };
 
   QuranTracker.prototype._onError = function (ev) {
     if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
       this.listening = false;
+      this._watchSilence(false);
       this._status('error', 'মাইক্রোফোন অনুমতি দেওয়া হয়নি। ব্রাউজার সেটিংসে অনুমতি দিন।');
     } else if (ev.error === 'network') {
       this._status('error', 'নেটওয়ার্ক সমস্যা — Speech Recognition-এর জন্য ইন্টারনেট লাগবে।');
     } else if (ev.error === 'no-speech') {
       this._status('listening', 'কোনো কণ্ঠ শোনা যাচ্ছে না…');
+    } else if (ev.error === 'language-not-supported' || ev.error === 'bad-grammar') {
+      this.listening = false;
+      this._watchSilence(false);
+      this._status('error', 'এই ব্রাউজার/ডিভাইসে আরবি (ar-SA) স্পিচ চালু নেই।');
     }
-    // 'aborted' / others: onend will handle restart if still listening
+    // 'aborted' / others: onend restarts if we are still listening.
   };
 
   QuranTracker.prototype._onEnd = function () {
+    // This recognition session is over; its result list starts empty next time.
+    if (this._sessionFinals.length) {
+      this._baseFinals = this._sessionFinals.slice(-TRANSCRIPT_KEEP);
+      this._consumedInSession = this._baseFinals.length;
+      this._sessionFinals = [];
+    }
+    this._interim = [];
+    if (this.listening) this._scheduleAlign();
     if (!this.listening) return;
-    // Chrome stops after silence — auto-restart to keep tracking.
     var self = this;
     this._restartTimer = setTimeout(function () {
       if (self.listening) { try { self.recognition.start(); } catch (e) {} }
@@ -211,15 +361,99 @@
     if (this._alignTimer) return;
     this._alignTimer = setTimeout(function () {
       self._alignTimer = null;
-      var rec = self.committedWords.concat(self.interimWords);
-      var result = alignWords(self.targetWords, rec);
-      // How many words we have actually heard (recognizer output), and how many
-      // of them landed on a matching Quran word. This is the only signal that
-      // the tracker may report as a number.
-      result.heard = rec.length;
-      result.aligned = result.stats.match + result.stats.error;
-      if (self.cb.onAlign) self.cb.onAlign(result);
+      self._step();
     }, 120);
+  };
+
+  /* One alignment step: only the words heard since the last step. */
+  QuranTracker.prototype._step = function () {
+    var target = this.targetWords, n = target.length;
+    if (!n) return this._emit();
+
+    // Only words not yet placed are aligned; consumed finals are remembered.
+    var newFinals = this._sessionFinals.slice(this._consumedInSession || 0);
+    this._consumedInSession = this._sessionFinals.length;
+
+    var chunk = this._pending.concat(newFinals, this._interim);
+    if (chunk.length > CHUNK_MAX) chunk = chunk.slice(-CHUNK_MAX);
+    if (!chunk.length) return this._emit();
+
+    var cursor = (this._pos === null || this._pos === undefined)
+      ? 0
+      : Math.max(0, Math.min(this._pos, n - 1));
+    var from = Math.max(0, cursor - LOOKBACK);
+    var lookahead = Math.max(LOOKAHEAD_MIN, chunk.length * 2 + 8);
+    var to = Math.min(n, Math.max(cursor, from) + lookahead);
+    var win = alignWindow(target, from, to, chunk);
+
+    var need = Math.max(1, Math.ceil(chunk.length * 0.4));
+    var accepted = win.matched >= need;
+
+    if (!accepted && chunk.length >= RELOCATE_MIN) {
+      // The reader may have jumped (bookmark, another page area, a long pause).
+      // Only relocate on strong evidence, and never far from the cursor when
+      // the local window already explains most of what was heard.
+      var loc = this._locate(target, chunk, cursor);
+      if (loc) { win = loc.win; from = loc.from; accepted = true; this._jumped = true; }
+    }
+
+    if (accepted) {
+      this._pending = [];
+      for (var k = 0; k < win.cls.length; k++) {
+        var gi = from + k, c = win.cls[k];
+        if (gi >= n) break;
+        if (c === 'match' || (c === 'uncertain' && this._cls[gi] !== 'match')) this._cls[gi] = c;
+      }
+      if (win.lastAligned >= 0) this._pos = Math.min(n, from + win.lastAligned + 1);
+      this._lastExtra = win.extra;
+    } else {
+      // Keep what we could not place, so the next update can still match it.
+      this._pending = chunk.slice(-Math.min(chunk.length, CHUNK_MAX));
+    }
+    this._emit(accepted);
+  };
+
+  /* Search the whole page for the place whose words best explain the chunk.
+     Bounded: only positions where the first word occurs are tried. */
+  QuranTracker.prototype._locate = function (target, chunk, cursor) {
+    var n = target.length, m = chunk.length;
+    if (!m) return null;
+    var winLen = m + 12, seeds = [], i;
+    for (i = 0; i < n; i++) if (sameWord(target[i], chunk[0])) seeds.push(i);
+    if (!seeds.length) return null;
+    var step = Math.max(1, Math.floor(seeds.length / 24));
+    var best = null;
+    for (i = 0; i < seeds.length; i += step) {
+      var from = seeds[i], to = Math.min(n, from + winLen);
+      var win = alignWindow(target, from, to, chunk);
+      var ratio = win.matched / m;
+      if (!best || ratio > best.ratio + 0.15 ||
+          (Math.abs(ratio - best.ratio) <= 0.15 && win.matched > best.win.matched)) {
+        best = { win: win, from: from, ratio: ratio };
+      }
+    }
+    if (!best || best.ratio < 0.6) return null;      // need strong evidence
+    // Do not jump far when the current area already fits reasonably.
+    if (best.from > cursor + 40 && best.ratio < 0.8) return null;
+    return best;
+  };
+
+  QuranTracker.prototype._emit = function (accepted) {
+    if (!this.cb.onAlign) return;
+    var cls = this._cls;
+    var st = { match: 0, error: 0, uncertain: 0, pending: 0 };
+    for (var i = 0; i < cls.length; i++) st[cls[i]] = (st[cls[i]] || 0) + 1;
+    st.accuracy = null;   // never claim a verified score
+    this.cb.onAlign({
+      cls: cls,
+      extra: this._lastExtra || [],
+      stats: st,
+      heard: this.heardTotal,
+      matched: st.match,
+      aligned: st.match + st.uncertain,
+      accepted: accepted !== false,
+      pos: this._pos
+    });
   };
 
   QuranTracker.prototype._status = function (state, msg) {
@@ -233,6 +467,10 @@
     tokenizeArabic: tokenizeArabic,
     spokenToken: spokenToken,
     tokenizeSpoken: tokenizeSpoken,
-    alignWords: alignWords
+    wordsSimilar: wordsSimilar,
+    alignWindow: alignWindow,
+    alignRecitation: alignRecitation,
+    // Legacy name used by older code/tests: one-shot, position unknown.
+    alignWords: function (target, rec) { return alignRecitation(target, rec, { pos: null }); }
   };
 })(window);
