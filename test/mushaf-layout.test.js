@@ -45,8 +45,11 @@ console.log('\n1. the source of the rule');
 
 check('every printed line is nowrap in CSS',
   /\.mp-line\{[^}]*white-space:nowrap/s.test(CSS), 'a .mp-line may wrap');
-check('the line span does not shrink inside the flex line',
-  /\.mp-linespan\{[^}]*flex:none/s.test(CSS), 'flex:none missing — measurement would be wrong');
+// The span must have its own shrink-to-fit width, or the measurement would
+// report the card's width instead of the line's and the fit would never change.
+check('the line span is self-sized (inline-block)',
+  /\.mp-linespan\{[^}]*display:inline-block/s.test(CSS),
+  'the span does not shrink to its content');
 check('the type size comes from a fit, not from the slider',
   /function fitMushaf/.test(APP) && !/applyMushafFontSize/.test(APP),
   'applyMushafFontSize is still around');
@@ -199,7 +202,49 @@ const tick = (ms = 80) => new Promise((r) => setTimeout(r, ms));
     firstWord && firstWord.querySelectorAll('.mp-w').length === 0,
     'a .mp-w wraps other words');
 
-  console.log('\n4. pages 1–2 keep their 8 lines');
+  console.log('\n4. word order: the page must read right to left');
+/* QCF4 glyphs are bidi class L, so two of them in one RTL run are laid out
+   left-to-right and the page reads backwards — the bug the reader caught
+   ("শব্দ গুলো বাম পাশ থেকে যাইতেছে"). Every printed word is therefore wrapped
+   in a U+2066 … U+2069 isolate. */
+const LRI = '\u2066', PDI = '\u2069';
+const glyphWords = [...doc.querySelectorAll('#ayahsContainer .mp-w, #ayahsContainer .mp-end')];
+check('every printed word is bidi-isolated',
+  glyphWords.length > 0 && glyphWords.every((el) => {
+    const t = el.textContent;
+    return t.indexOf(LRI) === 0 && t.lastIndexOf(PDI) === t.length - 1;
+  }), glyphWords.filter((el) => el.textContent.indexOf(LRI) !== 0).length + ' words are not isolated');
+
+check('the isolate wraps ONE glyph (per-word, not per-line)',
+  glyphWords.every((el) => el.textContent.replace(/[\u2066\u2069]/g, '').length === 1),
+  'an isolate holds more than one glyph');
+
+check('a short line is not justified with space-between',
+  ![...doc.querySelectorAll('#ayahsContainer .mp-linespan')]
+    .some((sp) => sp.parentElement.style.justifyContent === 'space-between'),
+  'flex justification is back');
+
+const band = doc.querySelector('#ayahsContainer .mp-surah-band');
+check('the surah heading is one glyph, isolated',
+  band && band.textContent.indexOf(LRI) === 0, band && JSON.stringify(band.textContent));
+check('the heading keeps its own face (band font), not the page font',
+  /mp-surah-band/.test(CSS) && /QCF4_QBSML/.test(CSS));
+
+const basmalah = doc.querySelector('#ayahsContainer .mp-bismillah');
+if (basmalah) {
+  check('the basmalah is the printed ligature, not four words',
+    basmalah.textContent.replace(/[\u2066\u2069]/g, '') === '\uF8D7',
+    JSON.stringify(basmalah.textContent));
+  check('the basmalah borrows the PAGE font (the band font lacks the glyph)',
+    /QCF4_Hafs_/.test(basmalah.style.fontFamily || ''), basmalah.style.fontFamily);
+  check('the basmalah keeps the real text for the fallback',
+    /بِسْمِ/.test(basmalah.getAttribute('data-text') || ''));
+}
+check('a runtime order check exists as a safety net',
+  /function ensureRtlOrder/.test(APP) && /ensureRtlOrder\(container\)/.test(APP),
+  'ensureRtlOrder is missing');
+
+console.log('\n5. pages 1–2 keep their 8 lines');
   doc.querySelector('[data-view="quran"]').dispatchEvent(new w.Event('click'));
   await tick();
   doc.querySelectorAll('#paraList .para-item')[0].dispatchEvent(new w.Event('click'));

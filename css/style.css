@@ -361,7 +361,7 @@ details.card[open] > summary::after{content:"▴"}
   /* no extra air above the first line: the frame IS the printed page */
 }
 .mp-line{
-  direction:rtl; text-align:center; display:flex; justify-content:center;
+  direction:rtl; text-align:center;
   font-size:var(--mp-size); line-height:1.62;
   margin:0; padding:0;
   white-space:nowrap;      /* the whole point: one printed line = one row */
@@ -371,7 +371,7 @@ details.card[open] > summary::after{content:"▴"}
 /* flex:none is load-bearing: as a shrinkable flex item the line would report
    the CARD's width instead of its own, and fitMushaf would size the page from
    a measurement that never changes. */
-.mp-linespan{flex:none; white-space:nowrap}
+.mp-linespan{display:inline-block; white-space:nowrap}
 /* A word on the printed page. It is inline so the line still flows like a
    mushaf, and it is the element the tracker paints green. The paint is a thin
    underline + soft tint (a reader's pen), not a filled box — a box hides the
@@ -403,11 +403,17 @@ details.card[open] > summary::after{content:"▴"}
   font-size:calc(var(--mp-size) * .86); margin:3px 0;
   white-space:nowrap;
 }
-/* The surah band and the basmalah use their OWN glyph font (QCF4_QBSML), not
-   the page font. Without this they would be drawn from the wrong font and be
-   unreadable. */
-.mp-surah-band,.mp-bismillah,.mp-surah-band + *{
+/* The surah heading is a glyph from its OWN face (QCF4_QBSML, one per surah),
+   not from the page font. Without this it is drawn from the wrong font and is
+   unreadable. The heading's .mp-linespan must inherit it, hence the sibling
+   selector. */
+.mp-surah-band, .mp-surah-band + *{
   font-family:'QCF4_QBSML','Amiri Quran',serif !important;
+}
+/* The basmalah is a ligature from the PAGE font, set per page in app.js — it
+   must NOT be forced onto the band font, which has no such glyph. */
+.mp-bismillah{
+  font-family:inherit;
 }
 .mushaf-controls{
   display:flex; align-items:center; justify-content:space-between; gap:8px;

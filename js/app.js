@@ -445,6 +445,47 @@
       }).then(function (j) { pageCache[n] = j; return j; });
   }
 
+  /* Did the browser put the first printed word on the RIGHT? If not, reverse
+     the words of that line. Runs after layout, and only once per line. */
+  function ensureRtlOrder(container) {
+    var lines = container.querySelectorAll('.mp-line');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var span = line.querySelector('.mp-linespan');
+      if (!span || line.classList.contains('mp-rtl-checked')) continue;
+      var kids = span.children;
+      if (kids.length < 2) { line.classList.add('mp-rtl-checked'); continue; }
+      var first = kids[0].getBoundingClientRect();
+      var last = kids[kids.length - 1].getBoundingClientRect();
+      // A hidden or unmeasured line proves nothing; leave it for the next pass.
+      if (!first.width || !last.width) continue;
+      if (first.left <= last.left) {
+        for (var k = kids.length - 1; k >= 0; k--) span.appendChild(kids[k]);
+        line.classList.add('mp-rtl-fixed');
+      }
+      line.classList.add('mp-rtl-checked');
+    }
+  }
+
+  /* QCF4 sets a printed word as ONE glyph in the Private Use Area, and those
+     codepoints are bidi class L (left-to-right, like Latin). Put two of them
+     side by side inside a single RTL run and the browser lays the words out
+     left-to-right — the whole page reads backwards. That is the bug the reader
+     saw: "শব্দ গুলো বাম পাশ থেকে যাইতেছে".
+     A Unicode isolate gives every printed word its own direction context, so a
+     glyph can never be reordered against its neighbours. Crucially the isolate
+     is per WORD, not per line: inside one isolate a single L glyph is drawn
+     in normal (LTR) glyph order, which is what these ligatures are designed
+     for. Isolating the whole line would flip each glyph's own internals. */
+  function isolate(glyph) {
+    return '\u2066' + glyph + '\u2069';
+  }
+
+  /* The printed basmalah is a single calligraphic ligature (U+F8D7) that every
+     QCF4 page font carries — not four separate words. Drawing it from the real
+     text in the band font is what produced "الرمن" on screen. */
+  var QBSML_BASMALAH = isolate('\uF8D7');
+
   function escAttr(t) {
     return String(t).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -557,17 +598,22 @@
             var txt = w.char || '';
 
             if (w.type === 'end') {
-              return '<span class="mp-end" data-vk="' + w.verse_key + '">' + txt + '</span>';
+              return '<span class="mp-end" data-vk="' + w.verse_key + '">' +
+                isolate(txt) + '</span>';
             }
             if (w.type === 'quarter') {
               return '<span class="mp-quarter-mark">' + txt + '</span>';
             }
             // upstream spells the surah heading both ways; both are a band
             if (w.type === 'surah' || w.type === 'surah_header') {
-              return '<span class="mp-surah-band" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+              return '<span class="mp-surah-band" data-text="' + escAttr(w.text || '') + '">' +
+                isolate(txt) + '</span>';
             }
             if (w.type === 'bismillah') {
-              return '<span class="mp-bismillah" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+              // The printed basmalah is ONE ligature glyph; the real text is in
+              // data-text, used only if the font is unavailable.
+              return '<span class="mp-bismillah" data-text="' + escAttr(w.text || '') +
+                '" data-full>' + QBSML_BASMALAH + '</span>';
             }
             // A real word: the ONLY element the tracker can highlight.
             // The index comes from the shard-built target (`wordIndex`), which
@@ -585,7 +631,8 @@
             // (a phone on a flaky connection would otherwise see empty boxes).
             return '<span class="mp-w" data-w="' + (wi > -1 ? wi : '') +
               '" data-vk="' + (w.verse_key || '') +
-              '" data-text="' + escAttr(w.text || '') + '">' + txt + '</span>';
+              '" data-text="' + escAttr(w.text || '') + '">' +
+              isolate(txt) + '</span>';
           }).join(' ');
             // The inner span is what the fitter measures: an inline-block has
             // its content's width, so "how wide is this printed line" becomes
@@ -599,14 +646,31 @@
       container.innerHTML = html.join('');
       container.querySelectorAll('.mushaf-page').forEach(function (pg) {
         var fam = pg.getAttribute('data-font');
-        if (fam) pg.style.fontFamily = '"' + fam + '", "Amiri Quran", serif';
+        if (!fam) return;
+        pg.style.fontFamily = '"' + fam + '", "Amiri Quran", serif';
+        // The printed basmalah ligature lives in the PAGE font, not the band
+        // font (QCF4_QBSML has the surah headings only).
+        pg.querySelectorAll('.mp-bismillah').forEach(function (b) {
+          b.style.fontFamily = '"' + fam + '", "Amiri Quran", serif';
+        });
       });
       // Fit before the first paint, and again once the glyph fonts arrive (a
       // font swap changes every width).
       fitMushaf(container);
       if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(function () { fitMushaf(container); });
+        document.fonts.ready.then(function () {
+          fitMushaf(container);
+          // A word with no width yet told ensureRtlOrder nothing; now it can
+          // be checked properly.
+          ensureRtlOrder(container);
+        });
       }
+      // The glyph isolates (see isolate()) should make every line read right
+      // to left. This checks that they DID, and reverses the line if a browser
+      // ever lays it out the other way — a wrong word order in the Qur'an is
+      // not a cosmetic bug. Painting is keyed by data-w, so reordering the DOM
+      // cannot confuse the tracker.
+      ensureRtlOrder(container);
       verifyFonts(container);
       if (mode === 'surah') appendSurahTranslations(container);
   }
@@ -684,7 +748,7 @@
     if (!word) return;
     var probe = document.createElement('span');
     probe.style.cssText = 'position:absolute;visibility:hidden;font-size:40px;white-space:pre';
-    probe.textContent = word.textContent;
+    probe.textContent = (word.textContent || '').replace(/[\u2066-\u2069]/g, '');
     document.body.appendChild(probe);
     probe.style.fontFamily = '"' + family + '"';
     var withFont = probe.getBoundingClientRect().width;
@@ -750,13 +814,16 @@
       size = Math.max(MP_MIN, Math.min(MP_MAX, size));
       pg.style.setProperty('--mp-size', size + 'px');
 
+      // Justify like the mushaf: a line that nearly fills the card is spread
+      // edge to edge by widening the spaces between its words. A short line
+      // stays centred — stretching three words across the page looks broken.
       spans.forEach(function (sp) {
         var natural = sp.getBoundingClientRect().width || 0;
-        var line = sp.parentElement;
-        // A full printed line is justified edge to edge, like the mushaf; a
-        // short one (a page's last line, a quarter mark) stays centred —
-        // stretching three words across the page looks broken.
-        line.style.justifyContent = natural >= avail * 0.85 ? 'space-between' : 'center';
+        var gaps = sp.children.length - 1;
+        sp.style.wordSpacing = '0px';
+        if (gaps > 0 && natural >= avail * 0.85 && natural < avail - 0.5) {
+          sp.style.wordSpacing = ((avail - natural) / gaps).toFixed(2) + 'px';
+        }
       });
     });
   }
