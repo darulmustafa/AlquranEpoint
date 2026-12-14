@@ -298,3 +298,14 @@ details.card > summary{cursor:pointer;list-style:none;margin:0}
 details.card > summary::-webkit-details-marker{display:none}
 details.card > summary::after{content:"▾";float:right;color:var(--muted)}
 details.card[open] > summary::after{content:"▴"}
+
+/* ---------- link to the para-based platform ---------- */
+.quran-platform-link{
+  display:flex; align-items:center; gap:12px; text-decoration:none; color:inherit;
+  border-left:3px solid var(--gold); margin-bottom:12px;
+}
+.quran-platform-link .qpl-ico{font-size:1.5rem; flex:0 0 auto}
+.quran-platform-link b{display:block; font-size:.95rem}
+.quran-platform-link small{display:block; font-size:.78rem; color:var(--muted); line-height:1.45; margin-top:2px}
+.quran-platform-link .qpl-go{margin-left:auto; color:var(--gold); font-size:1.2rem}
+.quran-platform-link:active{transform:scale(.99)}

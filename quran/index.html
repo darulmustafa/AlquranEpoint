@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="theme-color" content="#0b3d24"/>
+<title>কুরআন পাঠ — পারা অনুযায়ী</title>
+<meta name="description" content="৩০ পারা অনুযায়ী কুরআন পাঠ, আয়াতভিত্তিক বাংলা অনুবাদ, এবং মাইক দিয়ে নিজের তিলাওয়াত অনুসরণ।"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:wght@400;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/platform.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%230b3d24'/%3E%3Ccircle cx='24' cy='24' r='9' fill='none' stroke='%23c9a227' stroke-width='2.5'/%3E%3Ccircle cx='24' cy='24' r='3' fill='%23c9a227'/%3E%3C/svg%3E"/>
+</head>
+<body>
+
+<header class="p-header">
+  <a class="p-brand" href="#/paras">
+    <span class="p-mark" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="34" height="34"><circle cx="24" cy="24" r="10" fill="none" stroke="#c9a227" stroke-width="2.5"/><circle cx="24" cy="24" r="3.5" fill="#c9a227"/><path d="M24 4v6M24 38v6M4 24h6M38 24h6" stroke="#c9a227" stroke-width="2"/></svg>
+    </span>
+    <span class="p-brand-text">
+      <b>কুরআন পাঠ</b>
+      <small>পারা অনুযায়ী • অনুবাদ আলাদা • মাইক ট্র্যাকার আলাদা</small>
+    </span>
+  </a>
+  <div class="p-head-actions">
+    <button id="settingsBtn" class="p-icon-btn" aria-label="সেটিংস" title="সেটিংস">⚙</button>
+  </div>
+</header>
+
+<main id="app">
+  <!-- ================= PARAS ================= -->
+  <section id="view-paras" class="p-view active">
+    <div class="p-hero">
+      <h1>৩০ পারা</h1>
+      <p id="parasSummary">প্রতিটি পারার শুরু ও শেষ আয়াত দেখানো আছে — হাতে লেখা টেবিল নয়, যাচাই করা মুসহাফ তথ্য।</p>
+    </div>
+    <div id="paraGrid" class="para-grid" role="list"></div>
+  </section>
+
+  <!-- ================= SURAH LIST ================= -->
+  <section id="view-surahs" class="p-view">
+    <div class="p-row between">
+      <h2 class="p-title">সূরা (১১৪)</h2>
+      <input id="surahSearch" class="p-search" type="search" placeholder="সূরা খুঁজুন…" aria-label="সূরা খুঁজুন"/>
+    </div>
+    <div id="surahList" class="surah-list"></div>
+  </section>
+
+  <!-- ================= READING (text only) ================= -->
+  <section id="view-read" class="p-view">
+    <div class="p-reader-bar">
+      <button class="p-icon-btn" data-back aria-label="পেছনে">←</button>
+      <div class="p-reader-title">
+        <h2 id="readTitle">—</h2>
+        <p id="readSub">—</p>
+      </div>
+      <button class="p-icon-btn" id="readToListen" title="শোনার স্ক্রিনে যান">🎤</button>
+    </div>
+    <div class="p-jump-row">
+      <button class="p-chip-btn" id="jumpAyahBtn">↪ আয়াত নম্বরে যান</button>
+      <span id="readProgress" class="p-muted"></span>
+    </div>
+    <div id="readContainer" class="read-container"></div>
+  </section>
+
+  <!-- ================= LISTEN (mic only) ================= -->
+  <section id="view-listen" class="p-view">
+    <div class="p-reader-bar">
+      <button class="p-icon-btn" data-back aria-label="পেছনে">←</button>
+      <div class="p-reader-title">
+        <h2 id="listenTitle">—</h2>
+        <p id="listenSub">মাইক চালু করে পড়া শুরু করুন</p>
+      </div>
+      <button class="p-icon-btn" id="listenToRead" title="পাঠের স্ক্রিনে যান">📖</button>
+    </div>
+
+    <div class="mic-panel">
+      <button id="listenMic" class="mic-big" aria-label="মাইক্রোফোন চালু / বন্ধ">🎤</button>
+      <div class="mic-info">
+        <div id="listenStatus" role="status" aria-live="polite">ট্র্যাকার প্রস্তুত — মাইক্রোফোন চাপুন</div>
+        <div class="mic-chips">
+          <span class="p-chip ok">মিলেছে <b id="lsMatched">0</b></span>
+          <span class="p-chip">শোনা <b id="lsHeard">0</b></span>
+          <span class="p-chip warn">শুনছি <b id="lsLive">0</b></span>
+          <span class="p-chip">মদ্দ <b id="lsMadd">—</b></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="listenHint" class="p-card hint-card" hidden>
+      <b>⚠ মাইক আছে, কিন্তু লেখা চেনা যাচ্ছে না?</b>
+      <ul>
+        <li>এই ট্র্যাকার ব্রাউজারের Speech Recognition ব্যবহার করে; Chrome Android-এ আরবি ভাষা প্যাক ও ইন্টারনেট লাগে।</li>
+        <li>মাইক চালু থাকলেও ট্রান্সক্রিপ্ট খালি থাকলে সমস্যা মাইকে নয় — স্পিচ-সেবায়।</li>
+        <li>থমকে গেলে যেখানে আছেন সেই আয়াতে চাপ দিয়ে কার্সর বসান।</li>
+      </ul>
+    </div>
+
+    <div id="listenNow" class="now-card" hidden>
+      <div class="now-label">এখন পড়ছেন</div>
+      <div id="listenNowAr" class="now-ar" dir="rtl"></div>
+      <div id="listenNowBn" class="now-bn"></div>
+    </div>
+
+    <div id="listenLines" class="listen-lines" aria-label="শোনা অনুসরণ"></div>
+  </section>
+</main>
+
+<nav class="p-nav">
+  <button data-nav="paras" class="active">🕌<span>পারা</span></button>
+  <button data-nav="surahs">📑<span>সূরা</span></button>
+  <button data-nav="read">📖<span>পাঠ</span></button>
+  <button data-nav="listen">🎤<span>শোনা</span></button>
+</nav>
+
+<div id="pToast" role="status"></div>
+
+<script src="js/quran-data.js"></script>
+<script src="js/tracker.js"></script>
+<script src="js/madd.js"></script>
+<script src="js/madd/features.js"></script>
+<script src="js/madd/runtime.js"></script>
+<script src="js/platform.js"></script>
+</body>
+</html>

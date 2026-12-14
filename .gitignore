@@ -32,3 +32,5 @@ ml/runs/
 runs/
 __pycache__/
 *.pyc
+quran/test/node_modules/
+quran/test/package-lock.json

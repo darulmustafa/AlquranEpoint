@@ -1,0 +1,4 @@
+{ "name": "quran-platform-test", "private": true, "version": "1.0.0",
+  "description": "jsdom checks for the para-based Quran platform",
+  "scripts": { "test": "node platform.test.js" },
+  "dependencies": { "jsdom": "^26.0.0" } }
