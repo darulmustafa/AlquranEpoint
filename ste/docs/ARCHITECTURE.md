@@ -250,3 +250,19 @@ microphone owners (the existing recitation tracker and STE) will be arbitrated b
   because these are documentation, not our own measurements.
 - Tajweed rule wording: ours, in Bengali and English. The rules themselves are
   standard Hafs teaching; no Quran text was typed from memory.
+
+### What a live model taught us (2026-12-14)
+
+The first real session — SDK 4.1.2, engine `20261118.4b211eb5e29a`, model 4.0.0,
+key accepted, config fresh, model verified — still failed the take with
+`session.chunks.next is not a function`. Three assumptions from the docs did not
+survive contact:
+
+| Assumption | What the live SDK did | What the adapter now does |
+|---|---|---|
+| `model.tokens` is an object keyed by id | it is an **array of names** (`sb6287`, …) | counts the array; a key-list was reported as a vocabulary |
+| `model.listen({})` runs a clip | it opens the **microphone**; a clip needs `{ from }` | `listen({from})` passes `from` through, and the page hands it `sampleClips[0]` |
+| `session.chunks` is async-iterable | truthy, with no iterator | reads `session`, `session.chunks`, a pull function, or `.next`; otherwise `sdk_shape_unknown` naming the session's own keys |
+
+Nothing here was guessed: each row is a defect a real run exposed, and `ai.test.js`
+now pins the shape so a regression cannot return silently.

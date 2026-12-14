@@ -241,11 +241,19 @@
         id: 'quran-lab/tajweedformer-v4',
         loaded: ready,
         calibration: calibrationOf(),
-        tokens: model && model.tokens ? Object.keys(model.tokens).length : null,
+        // model.tokens is the token VOCABULARY: an array of names, one per id.
+        // It was read with Object.keys(), which turns that array into a list of
+        // index strings — so a real 5-token vocabulary reported 5, and a real
+        // larger one would have reported 5, 6, 7 … of nothing. A live model on
+        // 2026-12-14 is the only reason this was found.
+        tokens: model && Array.isArray(model.tokens) ? model.tokens.length : null,
         // model.reference is a lookup (surah+ayah → unit ids); it is NOT part of
         // the first download and must be fetched once by the app.
         hasReference: !!(model && model.reference),
-        sampleClips: model && Array.isArray(model.sampleClips) ? model.sampleClips.length : 0
+        sampleClips: model && Array.isArray(model.sampleClips) ? model.sampleClips.length : 0,
+        // The clip itself, so a page can run it: model.listen({ from }) needs the
+        // value, not a count. Never logged, never stored.
+        sampleClip: model && Array.isArray(model.sampleClips) ? model.sampleClips[0] : null
       };
     }
 
@@ -332,6 +340,53 @@
       };
     }
 
+    /* The SDK's documented shape is `for await (const chunk of session.chunks)`.
+       A live model (sb6287, SDK 4.1.2, 2026-12-14) instead handed back a
+       `session.chunks` that is truthy but has no async iterator, and the take
+       died with "session.chunks.next is not a function". So the reader accepts
+       the shapes that can exist and names the one it found; when none works it
+       fails with the session's own keys, which is the only way to learn the
+       next shape without guessing. */
+    function chunkReader(session) {
+      // The session itself may be the async iterable; check that first because
+      // it costs one lookup and survives the SDK changing its mind.
+      if (session && typeof session[Symbol.asyncIterator] === 'function') {
+        var self = session[Symbol.asyncIterator]();
+        return function () { return Promise.resolve(self.next()); };
+      }
+      var ch = session && session.chunks;
+      if (ch && typeof ch[Symbol.asyncIterator] === 'function') {
+        var it = ch[Symbol.asyncIterator]();
+        return function () { return Promise.resolve(it.next()); };
+      }
+      if (typeof ch === 'function') {
+        // a pull: each call returns {done,value}, a chunk, or nothing at the end
+        return function () { return Promise.resolve(ch.call(session)).then(asStep); };
+      }
+      if (ch && typeof ch.next === 'function') {
+        return function () { return Promise.resolve(ch.next.call(ch)).then(asStep); };
+      }
+      var method = ['read', 'next', 'poll', 'take'].filter(function (k) {
+        return typeof session[k] === 'function';
+      })[0];
+      if (method) {
+        return function () {
+          return Promise.resolve(session[method].call(session)).then(asStep);
+        };
+      }
+      throw fail('sdk_shape_unknown',
+        'the session exposes no readable chunks; its keys are: ' +
+        (session ? Object.keys(session).join(', ') || '(none)' : '(no session)'));
+    }
+
+    /* {done, value} | a chunk | nothing-means-finished */
+    function asStep(r) {
+      if (r === null || typeof r === 'undefined') return { done: true };
+      if (r.done === true) return { done: true, value: r.value };
+      if (r.value && (r.value.decoded || r.value.heads) && typeof r.done === 'boolean') return r;
+      return { done: false, value: r };
+    }
+
     /**
      * Listen to a stream and report chunks.
      * @param {object} opts
@@ -350,6 +405,11 @@
       var params = {};
       if (typeof opts.endOnSilenceMs === 'number') params.endOnSilenceMs = opts.endOnSilenceMs;
       if (opts.stream) params.stream = opts.stream;
+      /* A clip instead of the microphone. Documented: model.listen({ from:
+         model.sampleClips[0] }). Without this the "sample clip" button opened
+         the microphone — the opposite of what a machine with no microphone
+         needs, and a live run on 2026-12-14 is what proved it. */
+      if (typeof opts.from !== 'undefined' && opts.from !== null) params.from = opts.from;
 
       /* STE knows which ayah the learner chose, so it must TELL the SDK at the end
          of the take (Rules, "Recited ayahs: one search per take"). Building a
@@ -360,15 +420,15 @@
       return Promise.resolve()
         .then(function () { return model.listen(params); })
         .then(function (session) {
-          if (!session || !session.chunks) {
+          // A session may carry .chunks, or BE the stream. Both are legal shapes
+          // in the SDK's own docs; only "neither" is an error.
+          if (!session ||
+              (!session.chunks && typeof session[Symbol.asyncIterator] !== 'function')) {
             throw fail('model_failed', 'the SDK did not return a chunk stream');
           }
           var count = 0;
           var lastText = '';
-          var iter = session.chunks[Symbol.asyncIterator]
-            ? session.chunks
-            : null;
-          if (!iter) throw fail('model_failed', 'session.chunks is not async-iterable');
+          var pull = chunkReader(session);
 
           function report() {
             if (!recited) return { reported: false };
@@ -383,7 +443,7 @@
           }
 
           function step() {
-            return session.chunks.next().then(function (r) {
+            return pull().then(function (r) {
               if (r.done) {
                 var rep = report();
                 return {

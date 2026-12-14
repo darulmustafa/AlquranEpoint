@@ -90,7 +90,9 @@ function makeSdk(opts) {
                 heads: { attr_ghunna: { status: 'unverified', threshold: 0.61 } },
                 statuses: ['validated', 'experimental', 'unverified', 'off']
               },
-              tokens: { a: 1, b: 2 },
+              // The real SDK hands back an ARRAY of names (sb6287, 2026-12-14),
+              // not an object keyed by id.
+              tokens: ['a', 'b'],
               reference: { 1: { 1: { units: [4, 5, 6], words: 4 } } },
               sampleClips: ['clip-a', 'clip-b'],
               reportRecited: true,      // the session does it; see below
@@ -290,6 +292,112 @@ function load() {
     let code = null;
     await meta.listen().catch((e) => { code = e.code; });
     eq('no attached model still means ai_unavailable', code, 'ai_unavailable');
+  }
+
+  console.log('\n5. the shapes a live model actually gave (2026-12-14)');
+  {
+    // Everything below comes from a real session, not from a guess: SDK 4.1.2,
+    // engine 20261118.4b211eb5e29a, model 4.0.0, key accepted, config fresh,
+    // model verified. The take still died with
+    //   "session.chunks.next is not a function"
+    // because session.chunks was truthy but not an async iterator.
+    const realish = (listen) => ({
+      TajweedClient: {
+        create() {
+          return Promise.resolve({
+            model: () => Promise.resolve({
+              tokens: ['sb6287', 'sb6288'],       // an ARRAY of names
+              sampleClips: ['clip-a', 'clip-b'],
+              calibration: { heads: {} },
+              listen
+            })
+          });
+        }
+      }
+    });
+
+    // 5a. the session a live model handed back
+    const broken = MOD.createQuranLabAdapter({
+      QuranLab: realish(() => Promise.resolve({
+        reportRecited() { return Promise.resolve({ ok: true }); },
+        chunks: {},   // truthy, and nothing on it is readable — the real one
+        finish() { return Promise.resolve({ heads: {} }); }
+      })),
+      key: 'k'
+    });
+    const infoB = await broken.load();
+    eq('an array token vocabulary is counted as an array', infoB.tokens, 2);
+    const code = await broken.listen({}).then(() => null, (e) => e.code);
+    eq('a session with no readable chunks gives a code, not a TypeError',
+      code, 'sdk_shape_unknown');
+    ok('and the refusal names the keys the session did have',
+      (await broken.listen({}).then(() => '', (e) => e.message)).indexOf('finish') > -1);
+
+    // 5b. model.listen({ from: sampleClip }) — a clip, never the microphone
+    let seen = null;
+    const logging = realish((params) => {
+      seen = params;
+      return Promise.resolve({
+        chunks: {
+          [Symbol.asyncIterator]() { return this; },
+          next: () => Promise.resolve({ done: true })
+        }
+      });
+    });
+    const clipAdapter = MOD.createQuranLabAdapter({ QuranLab: logging, key: 'k' });
+    const infoC = await clipAdapter.load();
+    eq('the first sample clip is handed to the page', infoC.sampleClip, 'clip-a');
+    await clipAdapter.listen({ from: infoC.sampleClip, endOnSilenceMs: 1500 });
+    eq('the clip reaches model.listen as `from`', seen.from, 'clip-a');
+    eq('and the silence setting still reaches it', seen.endOnSilenceMs, 1500);
+
+    // 5c. a pull-shaped chunks(): a function that returns a chunk, then nothing
+    let n = 0, pulled = 0;
+    const pullAdapter = MOD.createQuranLabAdapter({
+      QuranLab: realish(() => Promise.resolve({
+        chunks: function () {
+          if (n++ >= 2) return Promise.resolve(null);
+          return Promise.resolve({
+            decoded: { text: '\u0628\u0650\u0633\u0652\u0645\u0650', tokens: [], words: [], settled: 0, isFinal: false },
+            heads: {}
+          });
+        }
+      })),
+      key: 'k'
+    });
+    await pullAdapter.load();
+    const sum = await pullAdapter.listen({ onChunk() { pulled++; } });
+    eq('a pull-shaped chunks() is read to the end', sum.chunks, 2);
+    eq('and every chunk reaches the page', pulled, 2);
+
+    // 5d. a session that is itself the async iterable
+    let got = 0;
+    const iterAdapter = MOD.createQuranLabAdapter({
+      QuranLab: realish(() => {
+        let k = 0;
+        const s = {
+          [Symbol.asyncIterator]() { return this; },
+          next() {
+            if (k++ >= 1) return Promise.resolve({ done: true });
+            return Promise.resolve({ done: false, value: {
+              decoded: { text: '\u0627\u0644\u0644\u0651\u064e\u0647\u064f', tokens: [], words: [], settled: 0, isFinal: true },
+              heads: {}
+            } });
+          }
+        };
+        return Promise.resolve(s);
+      }),
+      key: 'k'
+    });
+    await iterAdapter.load();
+    const sumIter = await iterAdapter.listen({ onChunk() { got++; } });
+    eq('a session that is async-iterable is read', sumIter.chunks, 1);
+    eq('and its chunk reaches the page', got, 1);
+
+    // 5e. the adapter must never open a microphone of its own
+    const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
+    ok('no take silently falls back to the microphone',
+      src.indexOf('getUserMedia') === -1);
   }
 
   console.log('\n' + '='.repeat(60));

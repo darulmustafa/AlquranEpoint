@@ -201,3 +201,13 @@ Phase 10+ ✗  no held-out recordings, no expert review, no app integration
 | **real `log_probs` frames** | the same web key as Phase 5 | Phase 6 verification |
 | expert review of scoring | a human tajweed teacher | Phase 8 |
 | false-alarm measurements | recordings of correct recitation | Phase 10 |
+
+## Phase 5 note — first contact with the real model
+
+2026-12-14: a live key and a live model (SDK 4.1.2) were used on the Pages build.
+`diagnose()` came back clean (key accepted, config fresh, model verified) and the
+take failed anyway. Three documented shapes were wrong or incomplete; all three
+are now handled and pinned by tests (`ai.test.js` section 5). See
+`ARCHITECTURE.md`, "What a live model taught us".
+
+Still true: no score, no verdict, no tajweed judgement is produced from any of it.
