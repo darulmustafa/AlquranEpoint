@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 109 + 50 + 61 + 44 = 555 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 112 + 50 + 61 + 44 = 558 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **109** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **112** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -729,7 +729,7 @@ ALL CHECKS PASSED
 ### `ai.test.js`
 
 ```
-Phase 5 AI adapter tests: 109/109 passed
+Phase 5 AI adapter tests: 112/112 passed
 ALL CHECKS PASSED
 ```
 
@@ -1061,7 +1061,7 @@ reference does not have, and — critically — that an async lookup is a thenab
 until awaited and that the raw value recorded afterwards is the array.
 
 **Suites after this work:** ai 109, all others unchanged. Total
-**144 + 91 + 56 + 109 + 50 + 61 + 44 = 555**.
+**144 + 91 + 56 + 112 + 50 + 61 + 44 = 558**.
 
 **What is still not known:** the resolved units of a live 1:1 have NOT been
 observed yet — the probe must be re-run in the page. The docs' worked example
@@ -1069,3 +1069,30 @@ says 24 unit ids for 1:1 (`[3,32,13,25,32,1,24,34,27,32,1,11,31,7,25,34,26,32,1,
 `|` = 1 at positions 5, 10, 18); until the page shows it, that is documentation,
 not a measurement. `chunk.heads` is still `{}` on every chunk, so there is still
 no scorable evidence and nothing can claim a score.
+
+## Why the 2026-12-14 live probe still showed the old shape
+
+The probe JSON returned that day was from the OLD code: it had no `ref1_1`,
+its `rawUnits1_1` still described a thenable (`protoNames: then/catch/finally`),
+and its `status.calibration` was the old {format, sha256, text, json} wrapper
+rather than the new {format, sha256, json, contexts, classes, presets}. The
+page and its modules were each cached by the browser independently, so a page
+with the new markup could still run the previous `modules/ai-adapter.js`.
+
+Fixed in `ste/ste-test.html`: every one of the 18 local `<script src>` tags now
+carries the same build stamp (`?v=20261214.3`), and the page prints
+`build: 20261214.3` under the title. The probe now also emits `build` and
+`adapterApi`, so the next JSON proves which code answered. A hard refresh
+(Ctrl+Shift+R) is the browser-side half of the fix.
+
+Three new checks in the ai suite guard this: all local script tags are
+cache-busted with the same stamp, the probe emits its build, and the probe
+awaits the reference before describing it (no synchronous
+`describe(adapter.expectedUnits(...))` left). ai 109 → 112; total
+**144 + 91 + 56 + 112 + 50 + 61 + 44 = 558**.
+
+**Still unobserved:** the resolved live units for 1:1 (docs say 24 ids
+`[3,32,13,25,32,1,24,...,25]`). The next probe run must first show
+`build: "20261214.3"` and `adapterApi` containing `unitIds`; only then is its
+`units1_1` a measurement of the new code. `chunk.heads` remains `{}` — nothing
+scorable yet.

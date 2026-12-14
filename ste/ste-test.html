@@ -111,6 +111,7 @@
 
 <h1>Salamot Tajweed Engine — Phase 7</h1>
 <p class="sub">টেস্ট পেজ • v0.5.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
+<p class="sub" id="pageBuild">build: 20261214.3 — পুরনো ক্যাশ থাকলে Ctrl+Shift+R (hard refresh) করুন</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -346,24 +347,24 @@
   স্বয়ংক্রিয় পরীক্ষা: <code>node ste/test/core.test.js</code> — ফলাফল <code>ste/docs/TEST-REPORT.md</code>।
 </p>
 
-<script src="ste-core.js"></script>
-<script src="data/ste-reference.js"></script>
-<script src="data/ste-tajweed-rules.js"></script>
-<script src="data/ste-words.js"></script>
-<script src="data/ste-words-index.js"></script>
-<script src="modules/arabic-text.js"></script>
-<script src="modules/rule-sites.js"></script>
-<script src="modules/ayah-store.js"></script>
-<script src="modules/quran-reference.js"></script>
-<script src="modules/tajweed-rules.js"></script>
-<script src="modules/audio-dsp.js"></script>
-<script src="modules/audio-engine.js"></script>
-<script src="modules/ctc-forward.js"></script>
-<script src="modules/evidence-engine.js"></script>
-<script src="modules/ai-adapter.js"></script>
-<script src="modules/timing-engine.js"></script>
-<script src="modules/evaluation-engine.js"></script>
-<script src="modules/feedback-engine.js"></script>
+<script src="ste-core.js?v=20261214.3"></script>
+<script src="data/ste-reference.js?v=20261214.3"></script>
+<script src="data/ste-tajweed-rules.js?v=20261214.3"></script>
+<script src="data/ste-words.js?v=20261214.3"></script>
+<script src="data/ste-words-index.js?v=20261214.3"></script>
+<script src="modules/arabic-text.js?v=20261214.3"></script>
+<script src="modules/rule-sites.js?v=20261214.3"></script>
+<script src="modules/ayah-store.js?v=20261214.3"></script>
+<script src="modules/quran-reference.js?v=20261214.3"></script>
+<script src="modules/tajweed-rules.js?v=20261214.3"></script>
+<script src="modules/audio-dsp.js?v=20261214.3"></script>
+<script src="modules/audio-engine.js?v=20261214.3"></script>
+<script src="modules/ctc-forward.js?v=20261214.3"></script>
+<script src="modules/evidence-engine.js?v=20261214.3"></script>
+<script src="modules/ai-adapter.js?v=20261214.3"></script>
+<script src="modules/timing-engine.js?v=20261214.3"></script>
+<script src="modules/evaluation-engine.js?v=20261214.3"></script>
+<script src="modules/feedback-engine.js?v=20261214.3"></script>
 <script>
 (function () {
   'use strict';
@@ -1053,6 +1054,9 @@
       ]).then(function (r) {
         var e11 = r[1];
         return {
+          // which page code answered: a cached old module would say an older build
+          build: '20261214.3',
+          adapterApi: Object.keys(adapter).sort(),
           status: st,
           // the model object's own properties and its prototype's functions
           model: adapter.shape ? adapter.shape() : null,

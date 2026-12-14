@@ -577,6 +577,24 @@ function load() {
     eq('an unknown unit yields no ids', unknown.ids, null);
     ok('and the refusal names it', /not in model\.tokens/.test(unknown.reason), unknown.reason);
 
+    /* A browser can keep the old module cached and pair it with a new page:
+       that is exactly what the 2026-12-14 probe run did (it showed the old
+       unrecognised shape and no ref1_1). Every local script tag carries the
+       same build stamp, and the probe says its own build. */
+    {
+      const pageHtml = fs.readFileSync(path.join(STE, 'ste-test.html'), 'utf8');
+      const localTags = [...pageHtml.matchAll(/<script src="([^"]+)"/g)]
+        .map((m) => m[1]).filter((src) => !/^https?:/.test(src));
+      ok('every local script on the test page is cache-busted',
+        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.3$/.test(src)),
+        localTags.length + ' tags');
+      ok('and the probe says which build answered',
+        pageHtml.indexOf("build: '20261214.3'") > -1);
+      ok('and the probe awaits the reference before describing it',
+        pageHtml.indexOf('Promise.all([') > -1 &&
+        pageHtml.indexOf('describe(adapter.expectedUnits(1, 1))') === -1);
+    }
+
     // an ayah the reference has, but in a shape this code does not know
     const oddAdapter = MOD.createQuranLabAdapter({
       QuranLab: {
