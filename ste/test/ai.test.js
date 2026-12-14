@@ -207,6 +207,12 @@ function load() {
     eq('the silence setting reaches the SDK', log.listenParams.endOnSilenceMs, 1200);
     eq('every chunk was reported', seen.length, 3);
     eq('the summary counts chunks', summary.chunks, 3);
+    // The whole take comes back with it: timing is measured from these, never
+    // from a second reading of the model's output.
+    eq('every token of the take is in the summary', summary.tokens.length, 9);
+    eq('and so is the phone sequence', summary.phones.length, 9);
+    ok('the summary carries the take boundaries',
+      typeof summary.startedAt === 'number' && summary.endedAt >= summary.startedAt);
     eq('the last text is kept', summary.lastText, 'بِسْمِ اللَّهِ الرَّحْمَنِ');
     eq('the final chunk is marked final', seen[2].isFinal, true);
 
@@ -394,7 +400,47 @@ function load() {
     eq('a session that is async-iterable is read', sumIter.chunks, 1);
     eq('and its chunk reaches the page', got, 1);
 
-    // 5e. the adapter must never open a microphone of its own
+    // 5e. the live chunk's own token shape: { id, name }, no times anywhere
+    const liveChunk = {
+      decoded: {
+        text: '\u0628 i \u0633 \u0645 i \u0644 aa \u0647 i',
+        tokens: [
+          { id: 23, name: '\u0628' }, { id: 1, name: 'i' }, { id: 27, name: '\u0633' },
+          { id: 12, name: 'aa' }
+        ],
+        words: [], settled: 3, isFinal: true
+      },
+      heads: {}                                  // exactly what the live chunk had
+    };
+    const r = MOD.createQuranLabAdapter({ Qatar: 1, key: 'k' });
+    const parsed = MOD.createQuranLabAdapter({ QuranLab: {}, key: 'k' })._chunkToResult(liveChunk);
+    ok('a live chunk parses', !!parsed);
+    eq('its phones survive in order', parsed.phones, ['\u0628', 'i', '\u0633', 'aa']);
+    eq('a token with no time keeps null, never a number', parsed.tokens[0].firstMs, null);
+    eq('an empty heads object yields no evidence, not a fake one', parsed.evidence, []);
+    eq('settled is still a count', parsed.settledCount, 3);
+
+    // the vocabulary fills a missing name, and only when it has one
+    const adapterV = MOD.createQuranLabAdapter({
+      QuranLab: {
+        TajweedClient: {
+          create() {
+            return Promise.resolve({
+              model: () => Promise.resolve({
+                tokens: ['', 'a', 'i', 'u'], sampleClips: ['c'], calibration: { heads: {} },
+                listen: () => Promise.resolve({ chunks: { [Symbol.asyncIterator]() { return this; }, next: () => Promise.resolve({ done: true }) } })
+              })
+            });
+          }
+        }
+      },
+      key: 'k'
+    });
+    await adapterV.load();
+    const named = adapterV._chunkToResult({ decoded: { text: null, tokens: [{ id: 2 }], words: [] }, heads: {} });
+    eq('a nameless token takes its name from the vocabulary', named.tokens[0].name, 'i');
+
+    // 5f. the adapter must never open a microphone of its own
     const src = fs.readFileSync(path.join(STE, 'modules/ai-adapter.js'), 'utf8');
     ok('no take silently falls back to the microphone',
       src.indexOf('getUserMedia') === -1);

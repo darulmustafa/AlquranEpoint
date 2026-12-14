@@ -264,5 +264,16 @@ survive contact:
 | `model.listen({})` runs a clip | it opens the **microphone**; a clip needs `{ from }` | `listen({from})` passes `from` through, and the page hands it `sampleClips[0]` |
 | `session.chunks` is async-iterable | truthy, with no iterator | reads `session`, `session.chunks`, a pull function, or `.next`; otherwise `sdk_shape_unknown` naming the session's own keys |
 
+A second run, this time to the end, added two more rows:
+
+| Assumption | What the live chunk had | What the adapter does |
+|---|---|---|
+| every token carries `firstMs/peakMs/lastMs/confidence` | all four `undefined`; only `id` and `name` (a phone) | keeps them `null`, publishes `phones`, and never invents a time |
+| every chunk carries `heads` | `heads: {}` on all 18 chunks | no head, no evidence — the page shows an empty list, not a verdict |
+
+`timing-engine.spansFromChunk()` turns model token times into short/long vowel spans;
+with no times it returns zero spans and says how many vowels it could not use. The
+page's Phase 7 card then reports "সময় পাওয়া যায়নি" rather than a measurement.
+
 Nothing here was guessed: each row is a defect a real run exposed, and `ai.test.js`
 now pins the shape so a regression cannot return silently.

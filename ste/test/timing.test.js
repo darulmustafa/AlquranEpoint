@@ -121,8 +121,10 @@ console.log('\n5. the engine reports timing only where the module is registered'
   eq('registered', engine.getModule('timing-engine').status, 'ready');
   eq('and it advertises what it still cannot do',
     engine.getModule('timing-engine').capabilities.indexOf('counts') > -1, true);
-  eq('segmentation from audio is not claimed',
-    timing.notImplemented.indexOf('vowel-segmentation-from-audio') > -1, true);
+  // The spans come from the model's own token times. What this module must never
+  // claim is that it can find them in raw audio by itself.
+  eq('segmentation without model times is not claimed',
+    timing.notImplemented.some(function (k) { return /vowel-segmentation/.test(k); }), true);
 }
 
 console.log('\n6. timing never becomes a verdict');
@@ -150,6 +152,46 @@ console.log('\n6. timing never becomes a verdict');
   } catch (e) { code = e.code; }
   eq('a measurement without a time span is still refused', code, 'insufficient_evidence');
   engine.resetSession();
+}
+
+console.log('\n7. spans from the model\'s own token times (live shape, 2026-12-14)');
+{
+  const engine = W.STETimingEngine.create({});
+  // Exactly the tokens a live chunk carried: names, ids, and no times at all.
+  const noTimes = engine.spansFromChunk({
+    tokens: [{ id: 0, name: 'ب' }, { id: 1, name: 'i' }, { id: 12, name: 'aa' }]
+  });
+  // Only the two VOWELS among those tokens could have become spans; a consonant
+  // is not skipped, it was never a span.
+  eq('a vowel with no times is skipped, not guessed', noTimes.skipped, 2);
+  eq('and no span is invented', [noTimes.short.length, noTimes.long.length], [0, 0]);
+
+  const withTimes = engine.spansFromChunk({
+    tokens: [
+      { id: 1, name: 'i', firstMs: 0, lastMs: 90 },
+      { id: 12, name: 'aa', firstMs: 100, lastMs: 280 },
+      { id: 0, name: 'ب' },
+      { id: 2, name: 'u', firstMs: 300, lastMs: 380 },
+      { id: 9, name: 'ii', firstMs: 400, lastMs: 400 }   // zero length: refused
+    ]
+  });
+  eq('short vowels become short spans', withTimes.short, [90, 80]);
+  eq('long vowels become long spans', withTimes.long, [180]);
+  eq('a zero-length span is skipped, not counted', withTimes.skipped, 1);
+
+  // Three short vowels cannot make a median, so the take itself refuses.
+  const three = engine.compare({ vowelSpans: withTimes });
+  eq('a short take is refused, with a reason', three.measured, false);
+  ok('and the reason names the short-vowel count', /2 short vowels/.test(three.reason), three.reason);
+
+  // Six short vowels of ~90 ms and three lengthenings: two, four, unclear.
+  const six = engine.compare({ vowelSpans: {
+    short: [88, 92, 90, 86, 94, 90], long: [180, 360, 300]
+  } });
+  eq('six short vowels give a trusted unit', six.measured, true);
+  eq('the unit is the take\'s own median', six.unitMs, 90);
+  eq('counts are per span, in the take\'s own unit',
+    six.counts.map(function (c) { return c.label; }), ['two', 'four', 'unclear']);
 }
 
 console.log('\n' + '='.repeat(60));

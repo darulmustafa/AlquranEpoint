@@ -315,6 +315,10 @@
       Object.keys(heads).forEach(function (name) {
         if (REQUIRED_HEADS.indexOf(name) === -1) return;   // ignore unknown heads
         var h = heads[name];
+        // A live chunk (2026-12-14) carried heads: {} — the heads are asked for
+        // when the session is created, and this adapter asks for the defaults.
+        // So a head is only evidence when it is actually here: no entry, no
+        // evidence, and the UI says so instead of showing an empty list.
         if (h && typeof h === 'object' && typeof h.log_probs !== 'undefined') {
           evidence.push({
             source: 'ai_model',
@@ -326,6 +330,20 @@
         }
       });
 
+      /* The live model (2026-12-14) sends tokens as { id, name } where name is an
+         IPA-ish phone such as "i", "aa", "ح" — and NO times at all: firstMs,
+         peakMs, lastMs and confidence all arrived undefined. The previous shape
+         was inferred from a docs page and never checked against a real chunk.
+         Times are now filled from the vocabulary length only when the model
+         really sends them; nothing is invented. */
+      tokens = tokens.map(function (tk) {
+        if (tk.name) return tk;
+        var vocab = model && Array.isArray(model.tokens) ? model.tokens : null;
+        var name = vocab && typeof tk.id === 'number' ? vocab[tk.id] : null;
+        tk.name = typeof name === 'string' ? name : null;
+        return tk;
+      });
+
       return {
         model: { id: 'quran-lab/tajweedformer-v4', version: ready ? 'v4' : 'unknown' },
         text: typeof d.text === 'string' ? d.text : null,
@@ -335,6 +353,10 @@
         // turned 3 settled tokens into `true`.
         settledCount: typeof d.settled === 'number' ? d.settled : null,
         tokens: tokens,
+        // The phone sequence the model heard, which is what timing and length
+        // measurements are made of. Kept separate from tokens so a caller can
+        // see what a time belongs to.
+        phones: tokens.map(function (tk) { return tk.name; }),
         words: words,
         evidence: evidence
       };
@@ -394,7 +416,9 @@
      *                   can open the microphone itself if omitted)
      *   onChunk(result) called for every chunk that carries content
      *   endOnSilenceMs  silence that ends the take
-     * @returns {Promise<{chunks: number, lastText, endedBy}>}
+     * @returns {Promise<{chunks, lastText, endedBy, tokens, phones, startedAt,
+     *   endedAt, recited}>}  tokens/phones are the whole take, so a caller can
+     *   measure timing without re-reading the model's output
      */
     function listen(opts) {
       opts = opts || {};
@@ -428,6 +452,8 @@
           }
           var count = 0;
           var lastText = '';
+          var allTokens = [];
+          var allPhones = [];
           var pull = chunkReader(session);
 
           function report() {
@@ -448,6 +474,13 @@
                 var rep = report();
                 return {
                   chunks: count, lastText: lastText, endedBy: 'stream_end',
+                  /* What the take produced, in full. A page that wants to measure
+                     timing needs the token times, and it must not build a second
+                     copy of the model's output to get them. */
+                  tokens: allTokens,
+                  phones: allPhones,
+                  startedAt: startedAt,
+                  endedAt: Date.now(),
                   recited: recited ? { surah: recited.surah, ayah: recited.ayah,
                     ayahEnd: recited.ayahEnd, reported: rep.reported,
                     reason: rep.reason || null } : null
@@ -457,6 +490,10 @@
               if (result) {
                 count++;
                 if (result.text) lastText = result.text;
+                if (result.tokens && result.tokens.length) {
+                  allTokens = allTokens.concat(result.tokens);
+                  allPhones = allPhones.concat(result.phones);
+                }
                 if (typeof opts.onChunk === 'function') {
                   try { opts.onChunk(result); } catch (e) { /* UI hook */ }
                 }

@@ -138,6 +138,45 @@
       return out;
     }
 
+    /* How a phone is written in the model's own vocabulary (model.tokens, 38
+       entries: blank, the word boundary, the 28 consonants, the ikhfa nasal, the
+       short vowels a/i/u, the long vowels aa/ii/uu, and one foreign token).
+       A long vowel is written by doubling its short one, which is the only rule
+       needed here and is visible in the vocabulary itself. */
+    function isShortVowel(name) {
+      return name === 'a' || name === 'i' || name === 'u';
+    }
+    function isLongVowel(name) {
+      return name === 'aa' || name === 'ii' || name === 'uu';
+    }
+
+    /**
+     * The spans a take actually produced, from the model's own token times.
+     * Nothing is estimated: a span needs a firstMs and a lastMs from the model,
+     * and a token that carries none is skipped and counted, never guessed.
+     *
+     * @param {object} chunk  a result from the AI adapter: { tokens, phones }
+     * @returns {{ short: number[], long: number[], skipped: number, phones: number }}
+     */
+    function spansFromChunk(chunk) {
+      var out = { short: [], long: [], skipped: 0, phones: 0 };
+      var tokens = chunk && Array.isArray(chunk.tokens) ? chunk.tokens : [];
+      tokens.forEach(function (tk) {
+        var name = tk && tk.name;
+        if (!isShortVowel(name) && !isLongVowel(name)) return;
+        out.phones++;
+        var first = tk.firstMs;
+        var last = tk.lastMs;
+        if (typeof first !== 'number' || typeof last !== 'number' ||
+            !isFinite(first) || !isFinite(last) || last <= first) {
+          out.skipped++;
+          return;
+        }
+        (isLongVowel(name) ? out.long : out.short).push(last - first);
+      });
+      return out;
+    }
+
     /**
      * The Phase 7 entry point.
      * @param {object} input  { vowelSpans: { short: [ms], long: [ms] } }
@@ -186,11 +225,16 @@
       phase: 7,
       status: 'ready',
       capabilities: ['median-short-vowel', 'counts', 'lengthening-class'],
-      notImplemented: ['vowel-segmentation-from-audio'],
+      // The spans themselves must come from the model's token times; this module
+      // does the arithmetic, not the segmentation.
+      notImplemented: ['vowel-segmentation-without-model-times'],
       describe: describe,
       median: median,
       fromVowelSpans: fromVowelSpans,
       countsFor: countsFor,
+      spansFromChunk: spansFromChunk,
+      isShortVowel: isShortVowel,
+      isLongVowel: isLongVowel,
       classify: classify,
       compare: compare,
       validate: function () {

@@ -5,16 +5,16 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 41 + 50 + 38 + 44 = 464 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 70 + 50 + 48 + 44 = 503 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **41** | the model adapter, through a faked SDK |
+| `node ste/test/ai.test.js` | **70** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **50** | the CTC forward algorithm (against brute force) and the evidence chain |
-| `node ste/test/timing.test.js` | **38** | lengthening against the take's own median, never a constant |
+| `node ste/test/timing.test.js` | **48** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
 
 Every number below is copied from a run, not typed from memory.
@@ -49,7 +49,7 @@ words are read from `ste/data/ste-words.js`, which the builder re-creates from
 
 ## What each suite checks
 
-### `ste/test/core.test.js` — the engine contract (140 checks)
+### `ste/test/core.test.js` — the engine contract (144 checks)
 
 | Group | What it protects |
 |---|---|
@@ -730,6 +730,7 @@ ALL CHECKS PASSED
 
 ```
 
+
 1. no SDK, no key: refusals, not fake success
   ✓ without the SDK the load fails with sdk_unavailable
   ✓ with an SDK but no key: sdk_unavailable (client surface missing)
@@ -755,6 +756,9 @@ ALL CHECKS PASSED
   ✓ the silence setting reaches the SDK
   ✓ every chunk was reported
   ✓ the summary counts chunks
+  ✓ every token of the take is in the summary
+  ✓ and so is the phone sequence
+  ✓ the summary carries the take boundaries
   ✓ the last text is kept
   ✓ the final chunk is marked final
   ✓ a result names the model
@@ -771,6 +775,17 @@ ALL CHECKS PASSED
   ✓ every evidence item is an ai_model reading
   ✓ evidence carries the raw log-prob, not a judgement
 
+3b. prefetch, diagnose and the ayah report the rules require
+  ✓ prefetch goes through the client
+  ✓ and reports progress
+  ✓ diagnose reports the key
+  ✓ and the model state
+  ✓ the take reports the ayah STE already knew
+  ✓ and the summary says it was reported
+  ✓ no ayah known: nothing is reported
+  ✓ and the summary says so
+  ✓ the adapter exposes prefetch / diagnose
+
 4. the core refuses a model that tries to judge
   ✓ a result with a score is refused
   ✓ a result with a verdict is refused
@@ -779,8 +794,27 @@ ALL CHECKS PASSED
   ✓ an adapter without listen() is refused
   ✓ no attached model still means ai_unavailable
 
+5. the shapes a live model actually gave (2026-12-14)
+  ✓ an array token vocabulary is counted as an array
+  ✓ a session with no readable chunks gives a code, not a TypeError
+  ✓ and the refusal names the keys the session did have
+  ✓ the first sample clip is handed to the page
+  ✓ the clip reaches model.listen as `from`
+  ✓ and the silence setting still reaches it
+  ✓ a pull-shaped chunks() is read to the end
+  ✓ and every chunk reaches the page
+  ✓ a session that is async-iterable is read
+  ✓ and its chunk reaches the page
+  ✓ a live chunk parses
+  ✓ its phones survive in order
+  ✓ a token with no time keeps null, never a number
+  ✓ an empty heads object yields no evidence, not a fake one
+  ✓ settled is still a count
+  ✓ a nameless token takes its name from the vocabulary
+  ✓ no take silently falls back to the microphone
+
 ============================================================
-Phase 5 AI adapter tests: 41/41 passed
+Phase 5 AI adapter tests: 70/70 passed
 ALL CHECKS PASSED
 ```
 
@@ -860,6 +894,7 @@ ALL CHECKS PASSED
 
 ```
 
+
 1. the reference unit is the take itself
   ✓ validate
   ✓ an odd median
@@ -902,7 +937,7 @@ ALL CHECKS PASSED
 5. the engine reports timing only where the module is registered
   ✓ registered
   ✓ and it advertises what it still cannot do
-  ✓ segmentation from audio is not claimed
+  ✓ segmentation without model times is not claimed
 
 6. timing never becomes a verdict
   ✓ a six-count where two were expected is measured
@@ -910,8 +945,20 @@ ALL CHECKS PASSED
   ✓ madd_tabeei is still an unverified rule
   ✓ a measurement without a time span is still refused
 
+7. spans from the model's own token times (live shape, 2026-12-14)
+  ✓ a vowel with no times is skipped, not guessed
+  ✓ and no span is invented
+  ✓ short vowels become short spans
+  ✓ long vowels become long spans
+  ✓ a zero-length span is skipped, not counted
+  ✓ a short take is refused, with a reason
+  ✓ and the reason names the short-vowel count
+  ✓ six short vowels give a trusted unit
+  ✓ the unit is the take's own median
+  ✓ counts are per span, in the take's own unit
+
 ============================================================
-Phase 7 timing tests: 38/38 passed
+Phase 7 timing tests: 48/48 passed
 ALL CHECKS PASSED
 ```
 
@@ -979,3 +1026,28 @@ ALL CHECKS PASSED
 Phases 8-9 feedback tests: 44/44 passed
 ALL CHECKS PASSED
 ```
+
+---
+
+## First contact with the live model, and what it broke (2026-12-14)
+
+A real web key, a real 55.5 MB download and a real take were run on the Pages build.
+`diagnose()` came back clean on every count — SDK 4.1.2, engine
+`20261118.4b211eb5e29a`, key accepted, config fresh, model verified — and the take
+still failed. Then it succeeded, and the output exposed four more assumptions that
+the documentation could not have corrected:
+
+| Documented | Live | Now |
+|---|---|---|
+| `model.tokens` keyed by id | an array of names | counted as an array |
+| `model.listen()` runs a clip | opens the microphone; a clip needs `{from}` | `from` passed through, page supplies `sampleClips[0]` |
+| `session.chunks` is async-iterable | truthy, no iterator | four shapes accepted; otherwise `sdk_shape_unknown` naming the session's keys |
+| token carries `firstMs/peakMs/lastMs/confidence` | **all undefined** | kept `null`; never invented, and the timing card says so |
+| a chunk carries `heads` | `heads: {}` | no head, no evidence; the card shows an empty list |
+
+The last two are why the timing card exists: the model gave 18 chunks of phones and
+no times at all, so the honest result is "not measured", and the page now says
+exactly that instead of showing a dash.
+
+**Suites after this work:** ai 70 (was 41 at the Phase 5 report), timing 48 (was 38).
+The live take's own token sequence is a fixture in both.

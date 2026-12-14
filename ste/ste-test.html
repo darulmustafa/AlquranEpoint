@@ -273,6 +273,26 @@
   </div>
 </div>
 
+<!-- ============ timing from the model's own take ============ -->
+<div class="card">
+  <h2>মাদ্দের সময় (Phase 7) <span class="badge b-warn" id="tmBadge">নমুনা ক্লিপ চালান</span></h2>
+  <p class="sub" style="margin:0 0 8px">
+    মডেল যদি কোনো টোকেনের <code>firstMs</code>/<code>lastMs</code> দেয়, তাহলে ওই সময় দিয়েই
+    মাপা হয় — <b>কোনো নির্দিষ্ট মিলিসেকেন্ড ধরে নয়</b>। একক হলো এই take-এর নিজের
+    ছোট স্বরের মধ্যমা। সময় না এলে কিছুই মাপা হয় না, শুধু সেটাই লেখা হয়।
+  </p>
+  <dl style="margin:0 0 8px">
+    <dt>টোকেনে সময়</dt><dd id="tmTimes">—</dd>
+    <dt>একক (median ছোট স্বর)</dt><dd id="tmUnit">—</dd>
+  </dl>
+  <pre id="tmOut">—</pre>
+  <div class="absent">
+    <span>🧪</span>
+    <div><b>এটি কোনো রায় নয়।</b> কেবল মাপা হয় কতগুলো “হারাকাত” হয়েছে; ঠিক ছিল কি না
+      তা এখনো কেউ বলে না (Phase 8/9)।</div>
+  </div>
+</div>
+
 <!-- ============ learner feedback ============ -->
 <div class="card">
   <h2>শিক্ষার্থীর জন্য বাংলা প্রতিক্রিয়া <span class="badge b-warn" id="fbBadge">সেশন শেষ করুন</span></h2>
@@ -873,6 +893,9 @@
     var adapter = null;
     var sdkLoading = false;
     var sampleClip = null;   // the clip the model brought, handed to listen({from})
+    // What the take produced, kept so the timing card can measure it. Cleared at
+    // the start of every run: a stale take must never be measured twice.
+    var take = { phones: [], tokenList: [], tokens: 0, chunkMs: 0, chunks: 0 };
 
     function say(text, cls) {
       msg.textContent = text;
@@ -927,13 +950,13 @@
           badge.textContent = 'লোড হয়েছে';
           badge.className = 'badge b-ok';
           $('aiModel').textContent = info.id + (info.loaded ? ' (লোড)' : '');
-          $('aiTokens').textContent = (info.tokens === null ? '—' : info.tokens + ' টোকেন');
+          $('aiTokens').textContent = (info.tokens === null ? '—'
+            : info.tokens + ' টোকেন (ভোকাবুলারি)');
           $('aiCal').textContent = info.calibration
             ? Object.keys(info.calibration).join(', ')
             : 'পাওয়া যায়নি';
           sampleClip = info.sampleClip || null;
           $('btnAiSample').disabled = info.sampleClips ? false : true;
-          if (info.sampleClips) $('aiTokens').textContent = (info.tokens === null ? '—' : info.tokens + ' টোকেন');
           log('info', 'নমুনা ক্লিপ: ' + info.sampleClips + 'টি');
           $('btnAiDiagnose').disabled = false;
           say('মডেল তৈরি। এখনো কোনো ফলাফল নেই — নমুনা ক্লিপে চালিয়ে দেখুন।', 'ok-text');
@@ -981,6 +1004,10 @@
       $('btnAiSample').disabled = true;
       say('নমুনা ক্লিপ চালানো হচ্ছে…');
       var chunks = 0;
+      take = { phones: [], tokenList: [], tokens: 0, chunkMs: 0, chunks: 0 };
+      $('tmOut').textContent = '—';
+      $('tmBadge').textContent = 'নমুনা ক্লিপ চালান';
+      $('tmBadge').className = 'badge b-warn';
       // The page knows which ayah is on screen, so the take reports it: the SDK
       // is told once, and STE never builds a second ayah search of its own.
       var recited = {
@@ -1002,6 +1029,11 @@
         endOnSilenceMs: 1500,
         onChunk: function (r) {
           chunks++;
+          take.chunks++;
+          take.tokens += r.tokens.length;
+          // The token objects, because a span needs the model's own times.
+          if (r.tokens && r.tokens.length) take.tokenList = take.tokenList.concat(r.tokens);
+          if (r.phones && r.phones.length) take.phones = take.phones.concat(r.phones);
           out.style.display = 'block';
           out.textContent = 'চাঙ্ক ' + chunks + ': ' + (r.text || '(কিছু শোনা যায়নি)') +
             '\nটোকেন: ' + r.tokens.map(function (t) { return t.name; }).join(' ') +
@@ -1015,6 +1047,9 @@
         say(chunks + 'টি চাঙ্ক পাওয়া গেছে। এগুলো মডেলের পড়া — STE এখনো এগুলো থেকে কোনো রায় দেয় না।' + rep,
           'ok-text');
         log('info', 'মডেল নমুনা: ' + chunks + ' চাঙ্ক');
+        // Hand the take to the timing card, which then says whether the model
+        // gave it enough to measure anything at all.
+        try { timingFromTake(summary.tokens); } catch (e) { /* a measurement must never break a take */ }
       }).catch(function (err) {
         $('btnAiSample').disabled = false;
         var detail = (err.code ? err.code + ' — ' : '') + (err.message || String(err));
@@ -1025,6 +1060,52 @@
       });
     });
   })();
+
+  /* The timing card. It measures the take that just ended, and it says plainly
+     when the model gave no times — which is what the live model did on
+     2026-12-14, so this card is the honest answer to "why is there no time". */
+  function timingFromTake(tokens) {
+    var engine = window.STETimingEngine.create({});
+    var spans = engine.spansFromChunk({ tokens: tokens || take.tokenList });
+    var outEl = $('tmOut');
+    var badges = $('tmBadge');
+
+    $('tmTimes').textContent = spans.phones === 0
+      ? 'এই take-এ কোনো স্বর টোকেন নেই'
+      : (spans.skipped === 0
+        ? 'সব স্বরে সময় আছে (' + spans.phones + 'টি)'
+        : spans.skipped + '/' + spans.phones + 'টি স্বরে সময় নেই — মডেল দেয়নি');
+
+    if (spans.skipped > 0) {
+      badges.textContent = 'সময় পাওয়া যায়নি';
+      badges.className = 'badge b-bad';
+      $('tmUnit').textContent = '—';
+      outEl.textContent = 'মডেল টোকেন পাঠিয়েছে (' + spans.phones + 'টি স্বর), কিন্তু ' +
+        'firstMs/lastMs ছাড়া। সময় ছাড়া মাদ্দ মাপা যায় না, আর অনুমান করা যায় না — ' +
+        'তাই কিছুই মাপা হয়নি।';
+      log('warn', 'timing: ' + spans.skipped + ' স্বরে সময় নেই');
+      return;
+    }
+
+    var cmp = engine.compare({ vowelSpans: { short: spans.short, long: spans.long } });
+    if (!cmp.measured) {
+      badges.textContent = 'যথেষ্ট নয়';
+      badges.className = 'badge b-warn';
+      $('tmUnit').textContent = '—';
+      outEl.textContent = 'মাপা যায়নি: ' + cmp.reason;
+      log('info', 'timing: ' + cmp.reason);
+      return;
+    }
+    badges.textContent = 'মাপা হয়েছে';
+    badges.className = 'badge b-ok';
+    $('tmUnit').textContent = Math.round(cmp.unitMs) + ' ms (এই take-এর নিজের)';
+    outEl.textContent = cmp.counts.map(function (c) {
+      return 'স্প্যান ' + (c.index + 1) + ': ' + Math.round(c.ms) + ' ms → ' +
+        (c.confident ? c.label : 'স্পষ্ট নয়') +
+        (c.counts !== null ? ' (' + c.counts.toFixed(2) + ' হারাকাত)' : '');
+    }).join('\n') + '\n\nকোনো রায় নেই — শুধু মাপ।';
+    log('info', 'timing: ' + cmp.counts.length + ' স্প্যান মাপা হয়েছে');
+  }
 
   /* ---- deliberate failures, to show the guards work ---- */
   $('btnDuplicate').addEventListener('click', function () {
