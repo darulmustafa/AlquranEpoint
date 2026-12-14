@@ -51,6 +51,53 @@
       .replace(/[^\u0621-\u064A]/g, '');
   }
 
+  /* ---------- Muqattaat (الم، يس، طه …) ----------
+     The recogniser spells the disjoint letters as letter NAMES ("الف لام ميم")
+     instead of the mushaf's "الٓمٓ", and long surah-initial letters are spoken
+     as their names ("ياسين", "حاميم", "نون"). Collapse a run of letter names
+     only when it forms a real muqattaat, so ordinary words that merely sound
+     like a letter name (أَلْف = thousand) are left alone. */
+  var LETTER_NAMES = {
+    'الف': 'ا', 'ألف': 'ا', 'لام': 'ل', 'ميم': 'م', 'صاد': 'ص', 'كاف': 'ك',
+    'ها': 'ه', 'هاء': 'ه', 'يا': 'ي', 'ياء': 'ي', 'عين': 'ع', 'طا': 'ط',
+    'سين': 'س', 'قاف': 'ق', 'نون': 'ن', 'حا': 'ح', 'راء': 'ر', 'را': 'ر'
+  };
+  var MUQATTAAT_SPELLING = {
+    'الم': 1, 'المص': 1, 'المر': 1, 'كهيعص': 1, 'طه': 1, 'طسم': 1, 'طس': 1,
+    'يس': 1, 'ص': 1, 'حم': 1, 'عسق': 1, 'ق': 1, 'ن': 1
+  };
+  // Canonical short form ↔ how it may arrive from the recogniser.
+  var MUQATTAAT_ALIAS = {
+    'ياسين': 'يس', 'حاميم': 'حم', 'نون': 'ن', 'صاد': 'ص', 'قاف': 'ق',
+    'طاها': 'طه', 'طاسين': 'طس', 'الفلامميم': 'الم', 'كافهاياعينصاد': 'كهيعص',
+    'الفلامميمصاد': 'المص', 'الفلامميمراء': 'المر', 'عينسينقاف': 'عسق'
+  };
+  function canonicalMuqattaat(t) { return MUQATTAAT_ALIAS[t] || t; }
+  // "طه" / "طس" are also ordinary words; treat them as muqattaat only when
+  // they are the whole utterance.
+  var BARE_MUQATTAAT = { 'طه': 1, 'طس': 1 };
+
+  function collapseMuqattaat(words) {
+    var out = [], i = 0;
+    while (i < words.length) {
+      var alt = null, acc = '', j;
+      for (j = i; j < words.length && j < i + 6; j++) {
+        var letter = LETTER_NAMES[words[j]];
+        if (!letter) break;
+        acc += letter;
+        if (MUQATTAAT_SPELLING[acc]) { alt = { len: j - i + 1, text: acc }; break; }
+      }
+      if (alt) { out.push(alt.text); i += alt.len; }
+      else {
+        var only = words[i];
+        if (BARE_MUQATTAAT[only] && words.length > 1) out.push(only === 'طه' ? 'ط ه' : 'ط س');
+        else out.push(only);
+        i++;
+      }
+    }
+    return out;
+  }
+
   function tokenizeArabic(text) {
     return String(text || '').split(/\s+/).map(cleanToken).filter(function (w) { return w.length > 0; });
   }
@@ -89,13 +136,29 @@
     var A = a.replace(/^ال/, ''), B = b.replace(/^ال/, '');
     if (A === B) return true;
     var L = Math.max(A.length, B.length);
-    if (L < 3) return false;
+    // Both sides must be real words: a 2-letter word (لا, ما) may not be
+    // "similar" to a 3-letter one (لام) — that produced false matches.
+    if (L < 4 || Math.min(A.length, B.length) < 3) return false;
     if (Math.abs(A.length - B.length) > 1) return false;
     var allowed = L <= 5 ? 1 : 2;
     return editDistance(A, B, allowed) <= allowed;
   }
 
-  function sameWord(a, b) { return a === b || wordsSimilar(a, b); }
+  // Mushaf muqattaat are written with madda/letter look-alikes that reduce to a
+  // different string than the spelled-out letters ("الٓمٓ" → "الم", which reads
+  // elif-lam-mim). Map the known ones to their letter-name spelling.
+  var MUQATTAAT_KEY = {
+    'الم': 'الفلامميم', 'المص': 'الفلامميمصاد', 'المر': 'الفلامميمراء',
+    'كهيعص': 'كافهاياعينصاد', 'طه': 'طاها', 'طسم': 'طاسينميم', 'طس': 'طاسين',
+    'يس': 'ياسين', 'ص': 'صاد', 'حم': 'حاميم', 'عسق': 'عينسينقاف',
+    'ق': 'قاف', 'ن': 'نون'
+  };
+
+  function sameWord(a, b) {
+    if (a === b) return true;
+    if (canonicalMuqattaat(a) === canonicalMuqattaat(b) && a !== b) return true;
+    return wordsSimilar(a, b);
+  }
 
   /* ---------- Needleman–Wunsch on a small window ----------
      target[from..to) vs recognised words.
@@ -138,9 +201,12 @@
     while (i > 0 || j > 0) {
       var b = (i > 0 && j > 0) ? bt[i][j] : (i > 0 ? 1 : 2);
       if (b === 0 && i > 0 && j > 0) {
-        if (sameWord(T[i - 1], rec[j - 1])) { cls[i - 1] = 'match'; matched++; }
-        else { cls[i - 1] = 'uncertain'; mismatched++; }
-        if (i - 1 > lastAligned) lastAligned = i - 1;
+        if (sameWord(T[i - 1], rec[j - 1])) {
+          cls[i - 1] = 'match'; matched++;
+          // A mismatch must NOT move the cursor: the unmatched word can be
+          // padded anywhere (this is what threw the reader to the last ayah).
+          if (i - 1 > lastAligned) lastAligned = i - 1;
+        } else { cls[i - 1] = 'uncertain'; mismatched++; }
         i--; j--;
       } else if (b === 1 && i > 0) {
         i--;                      // skipped Quran word stays 'pending'
@@ -210,6 +276,7 @@
     this._baseFinals = [];       // finals heard before an auto-restart
     this.heardTotal = 0;         // words the recogniser produced (session)
 
+    this._missStreak = 0;
     this._alignTimer = null;
     this._restartTimer = null;
     this._silenceTimer = null;
@@ -237,6 +304,8 @@
     this.heardTotal = 0;
     this._pos = null;
     this._consumedInSession = 0;
+    this._missStreak = 0;
+    this._pending = [];
     this._emit();
   };
 
@@ -264,6 +333,7 @@
     this._baseFinals = [];
     this.heardTotal = 0;
     this._consumedInSession = 0;
+    this._missStreak = 0;
     this._cls = new Array(this.targetWords.length).fill('pending');
     this._watchSilence(true);
     try { this.recognition.start(); } catch (e) { /* already started */ }
@@ -304,7 +374,7 @@
     for (var i = 0; i < ev.results.length; i++) {
       var res = ev.results[i];
       if (!res || !res[0]) continue;
-      var words = tokenizeSpoken(res[0].transcript);
+      var words = collapseMuqattaat(tokenizeSpoken(res[0].transcript));
       if (res.isFinal) finals = finals.concat(words);
       else interim = interim.concat(words);
     }
@@ -378,6 +448,14 @@
     if (chunk.length > CHUNK_MAX) chunk = chunk.slice(-CHUNK_MAX);
     if (!chunk.length) return this._emit();
 
+    // The interim transcript is a GUESS and Chrome repeats it while the reader
+    // is still on the same phrase. Advancing the cursor on it made the page
+    // walk forward on its own; only a final result may move the cursor. An
+    // interim is still used for a one-off jump when the reader is clearly lost.
+    var hasFinals = newFinals.length > 0;
+    var isLost = (this._pos === null || this._pos === undefined) || this._missStreak >= 3;
+    var mayAdvance = hasFinals || isLost;
+
     var cursor = (this._pos === null || this._pos === undefined)
       ? 0
       : Math.max(0, Math.min(this._pos, n - 1));
@@ -404,11 +482,22 @@
         if (gi >= n) break;
         if (c === 'match' || (c === 'uncertain' && this._cls[gi] !== 'match')) this._cls[gi] = c;
       }
-      if (win.lastAligned >= 0) this._pos = Math.min(n, from + win.lastAligned + 1);
+      if (win.lastAligned >= 0 && mayAdvance) {
+        var next = from + win.lastAligned + 1;
+        // Sanity guard: in one step the reader cannot have read much more than
+        // what was just heard. Without this a padded alignment can teleport
+        // the cursor to the end of the page.
+        var ceiling = (this._pos === null ? chunk.length : this._pos + chunk.length + 2);
+        this._pos = Math.max(0, Math.min(n, Math.min(next, ceiling)));
+      }
       this._lastExtra = win.extra;
+      this._missStreak = 0;
     } else {
-      // Keep what we could not place, so the next update can still match it.
-      this._pending = chunk.slice(-Math.min(chunk.length, CHUNK_MAX));
+      this._missStreak = (this._missStreak || 0) + 1;
+      // Keep only FINAL words we could not place: the interim will be re-sent
+      // anyway, and keeping it would duplicate it on the next event.
+      this._pending = this._pending.concat(newFinals);
+      if (this._pending.length > CHUNK_MAX) this._pending = this._pending.slice(-CHUNK_MAX);
     }
     this._emit(accepted);
   };
