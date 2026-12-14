@@ -309,3 +309,21 @@ details.card[open] > summary::after{content:"▴"}
 .quran-platform-link small{display:block; font-size:.78rem; color:var(--muted); line-height:1.45; margin-top:2px}
 .quran-platform-link .qpl-go{margin-left:auto; color:var(--gold); font-size:1.2rem}
 .quran-platform-link:active{transform:scale(.99)}
+
+/* ---------- para list (মূল অ্যাপের কুরআন স্ক্রিন) ---------- */
+.para-list{display:flex; flex-direction:column; gap:8px; margin-top:10px}
+.para-item{
+  display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+  background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  padding:11px 13px; box-shadow:var(--shadow);
+}
+.para-item:active{transform:scale(.99)}
+.para-num{
+  flex:0 0 36px; width:36px; height:36px; border-radius:50%;
+  display:grid; place-items:center; font-weight:700; font-size:.9rem;
+  background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff;
+}
+.para-meta{flex:1; min-width:0}
+.para-range{display:block; font-size:.92rem; font-weight:600}
+.para-sub{display:block; font-size:.75rem; color:var(--muted); margin-top:2px}
+.para-go{color:var(--gold); font-size:1.1rem}

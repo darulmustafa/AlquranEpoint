@@ -75,10 +75,15 @@
   <section id="view-quran" class="view">
     <h2 class="view-title">কুরআন</h2>
     <div class="tabs">
-      <button class="tab active" data-mode="surah">সূরা (১১৪)</button>
+      <button class="tab active" data-mode="para">পারা (৩০)</button>
+      <button class="tab" data-mode="surah">সূরা (১১৪)</button>
       <button class="tab" data-mode="page">পৃষ্ঠা (৬০৪)</button>
     </div>
-    <div id="surahPane">
+    <div id="paraPane">
+      <p class="hint" id="paraIntro">প্রতিটি পারার আসল শুরু ও শেষ আয়াত — যাচাই করা মুসহাফ তথ্য থেকে। পারা খুললে পুরো পারা একসাথে পড়া যায় (মাইক ট্র্যাকারসহ)।</p>
+      <div id="paraList" class="para-list"></div>
+    </div>
+    <div id="surahPane" hidden>
       <input id="quranSearch" class="search" type="search" placeholder="সূরা খুঁজুন — নাম বা নম্বর…"/>
       <div id="surahList"><p class="muted center">লোড হচ্ছে…</p></div>
     </div>
@@ -235,6 +240,7 @@
 
 <div id="toast" role="status"></div>
 
+<script src="js/quran-structure.js"></script>
 <script src="js/tracker.js"></script>
 <script src="js/madd/features.js"></script>
 <script src="js/madd/runtime.js"></script>

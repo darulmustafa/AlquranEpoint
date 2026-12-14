@@ -73,7 +73,10 @@
     });
     window.scrollTo({ top: 0 });
     if (name === 'home') renderHome();
-    if (name === 'quran' && !state.surahList.length) loadSurahList();
+    if (name === 'quran') {
+      if (!state.surahList.length) loadSurahList();
+      renderParaList();          // paras are local, so this always works offline
+    }
     if (name === 'qibla') updateQiblaUI();
   }
   document.querySelectorAll('.bottom-nav button').forEach(function (b) {
@@ -99,6 +102,7 @@
         '<button class="mini-btn" id="resumeBtn" style="margin-top:8px">▶ এখান থেকে পড়ুন</button>';
       $('resumeBtn').addEventListener('click', function () {
         if (state.lastReading.type === 'surah') openSurah(state.lastReading.id);
+        else if (state.lastReading.type === 'para') openPara(state.lastReading.id);
         else openPage(state.lastReading.id);
       });
     } else { lb.textContent = 'এখনো কিছু পড়া হয়নি।'; }
@@ -156,11 +160,111 @@
     t.addEventListener('click', function () {
       document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
       t.classList.add('active');
-      var page = t.dataset.mode === 'page';
-      $('surahPane').hidden = page;
-      $('pagePane').hidden = !page;
+      var mode = t.dataset.mode;
+      $('paraPane').hidden = mode !== 'para';
+      $('surahPane').hidden = mode !== 'surah';
+      $('pagePane').hidden = mode !== 'page';
+      if (mode === 'para') renderParaList();
     });
   });
+
+  /* ---------------- Paras (৩০) ---------------- */
+  // Boundaries come from js/quran-structure.js, generated from quran-meta's
+  // ayah→juz map. A hand-typed table here was wrong (para 19 at 25:1, para 30
+  // at 24:1), so nothing in this file hard-codes a boundary.
+  var STRUCT = window.QURAN_STRUCT || null;
+
+  function surahBn(n) {
+    var s = STRUCT && STRUCT.surahs[n - 1];
+    return s ? s.bn : ('সূরা ' + n);
+  }
+
+  function paraRefs(p) {
+    // [[surah, ayah], ...] covered by one para, in reading order
+    var out = [];
+    if (!STRUCT) return out;
+    for (var s = p.start[0]; s <= p.end[0]; s++) {
+      var from = s === p.start[0] ? p.start[1] : 1;
+      var to = s === p.end[0] ? p.end[1] : STRUCT.surahs[s - 1].ayahs;
+      for (var a = from; a <= to; a++) out.push([s, a]);
+    }
+    return out;
+  }
+
+  function paraOf(surahNo, ayahNo) {
+    // which para a position belongs to (used by the reader subtitle)
+    if (!STRUCT) return null;
+    for (var i = 0; i < STRUCT.paras.length; i++) {
+      var p = STRUCT.paras[i];
+      var after = surahNo > p.start[0] || (surahNo === p.start[0] && ayahNo >= p.start[1]);
+      var before = surahNo < p.end[0] || (surahNo === p.end[0] && ayahNo <= p.end[1]);
+      if (after && before) return p.n;
+    }
+    return null;
+  }
+
+  function renderParaList() {
+    var box = $('paraList');
+    if (!STRUCT) {
+      box.innerHTML = '<p class="muted center">পারা তথ্য লোড হয়নি (js/quran-structure.js)।</p>';
+      return;
+    }
+    box.innerHTML = STRUCT.paras.map(function (p) {
+      var n = paraRefs(p).length;
+      return '<button class="para-item" data-para="' + p.n + '">' +
+        '<span class="para-num">' + p.n + '</span>' +
+        '<span class="para-meta">' +
+          '<span class="para-range">' + surahBn(p.start[0]) + ' ' + p.start[1] +
+            ' — ' + surahBn(p.end[0]) + ' ' + p.end[1] + '</span>' +
+          '<span class="para-sub">' + surahBn(p.start[0]) + ' → ' + surahBn(p.end[0]) +
+            ' • ' + n + ' আয়াত</span>' +
+        '</span><span class="para-go">→</span></button>';
+    }).join('');
+    box.querySelectorAll('[data-para]').forEach(function (b) {
+      b.addEventListener('click', function () { openPara(+b.dataset.para); });
+    });
+  }
+
+  /* A whole para is fetched surah-block by surah-block: the API has no single
+     call that returns four editions for a juz, and the existing reader already
+     knows how to merge four editions for a surah. Blocks are fetched in
+     parallel, then ordered, so a para across three surahs takes one round. */
+  function openPara(n) {
+    if (tracker && tracker.listening) tracker.stop();
+    var p = STRUCT && STRUCT.paras[n - 1];
+    if (!p) { toast('পারা পাওয়া যায়নি'); return; }
+    scrollTarget = null;
+    $('readerTitle').textContent = 'পারা ' + n;
+    $('readerSub').textContent = 'লোড হচ্ছে…';
+    showView('reader');
+
+    var surahs = [];
+    for (var s = p.start[0]; s <= p.end[0]; s++) surahs.push(s);
+    var jobs = surahs.map(function (s) {
+      return fetchJSON(QURAN_API + '/surah/' + s + '/editions/' + EDITIONS)
+        .then(function (data) { return { surah: s, ayahs: mergeEditions(data) }; });
+    });
+
+    Promise.all(jobs).then(function (blocks) {
+      var ayahs = [];
+      blocks.forEach(function (b) {
+        var from = b.surah === p.start[0] ? p.start[1] : 1;
+        var to = b.surah === p.end[0] ? p.end[1] : STRUCT.surahs[b.surah - 1].ayahs;
+        b.ayahs.forEach(function (a) {
+          if (a.numberInSurah >= from && a.numberInSurah <= to) ayahs.push(a);
+        });
+      });
+      if (!ayahs.length) throw new Error('empty para');
+      state.current = {
+        type: 'para', id: n,
+        title: 'পারা ' + n,
+        sub: surahBn(p.start[0]) + ' ' + p.start[1] + ' — ' + surahBn(p.end[0]) + ' ' + p.end[1] +
+          ' • ' + ayahs.length + ' আয়াত',
+        ayahs: ayahs
+      };
+      afterLoad();
+    }).catch(function () { toast('পারা লোড হয়নি — ইন্টারনেট চেক করুন'); });
+  }
   $('openPageBtn').addEventListener('click', function () {
     var p = parseInt($('pageInput').value, 10);
     if (p >= 1 && p <= 604) openPage(p);
@@ -185,7 +289,8 @@
       state.current = {
         type: 'surah', id: n,
         title: (meta ? meta.name + ' ' : '') + '(' + n + ')',
-        sub: meta ? meta.englishName + ' • ' + meta.numberOfAyahs + ' আয়াত' : '',
+        sub: (meta ? meta.englishName + ' • ' + meta.numberOfAyahs + ' আয়াত' : '') +
+          (paraOf(n, 1) ? ' • পারা ' + (n === 9 ? paraOf(n, 1) : paraOf(n, 1)) : ''),
         ayahs: ayahs
       };
       afterLoad();
@@ -205,7 +310,8 @@
       state.current = {
         type: 'page', id: p,
         title: 'পৃষ্ঠা ' + p,
-        sub: 'মুসহাফ পৃষ্ঠা • ' + ayahs.length + ' আয়াত',
+        sub: 'মুসহাফ পৃষ্ঠা • ' + ayahs.length + ' আয়াত' +
+          (ayahs.length ? ' • পারা ' + (paraOf(ayahs[0].surah, ayahs[0].numberInSurah) || '—') : ''),
         ayahs: ayahs
       };
       afterLoad();
@@ -229,7 +335,12 @@
     return ar.ayahs.map(function (a, i) {
       return {
         surah: isPage ? a.surah.number : ar.number,
-        surahName: isPage ? a.surah.name : ar.name,
+        // Both shapes must carry a name: surah responses put it on the edition
+        // (`ar.name`), page responses on each ayah (`a.surah.name`). An
+        // undefined name crashed the badge and silently blanked the whole page.
+        surahName: isPage ? a.surah.name : (ar.name || state.surahList.reduce(function (f, x) {
+          return f || (x.number === ar.number ? x.name : null);
+        }, null) || ('سورة ' + ar.number)),
         numberInSurah: a.numberInSurah,
         page: a.page, juz: a.juz,
         arabic: a.text,
@@ -309,11 +420,16 @@
     $('nextBtn').disabled = c.type === 'surah' ? c.id >= 114 : c.id >= 604;
   }
   $('prevBtn').addEventListener('click', function () {
-    var c = state.current; if (c.id > 1) c.type === 'surah' ? openSurah(c.id - 1) : openPage(c.id - 1);
+    var c = state.current; if (c.id > 1) {
+      if (c.type === 'surah') openSurah(c.id - 1);
+      else if (c.type === 'para') openPara(c.id - 1);
+      else openPage(c.id - 1);
+    }
   });
   $('nextBtn').addEventListener('click', function () {
     var c = state.current;
     if (c.type === 'surah' && c.id < 114) openSurah(c.id + 1);
+    if (c.type === 'para' && c.id < 30) openPara(c.id + 1);
     if (c.type === 'page' && c.id < 604) openPage(c.id + 1);
   });
   $('readerBack').addEventListener('click', function () { showView('quran'); });

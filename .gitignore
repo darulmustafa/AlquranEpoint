@@ -34,3 +34,4 @@ __pycache__/
 *.pyc
 quran/test/node_modules/
 quran/test/package-lock.json
+test/node_modules/
