@@ -69,6 +69,19 @@ function makeSdk(opts) {
         log.created++;
         log.key = config && config.key;
         return Promise.resolve({
+          prefetch(progress) {
+            log.prefetched = true;
+            if (progress) progress({ done: 1, total: 1 });
+            return Promise.resolve();
+          },
+          diagnose() {
+            return Promise.resolve({
+              key: { accepted: true },
+              config: 'fresh',
+              model: 'verified',
+              sdk: { version: '4.1.2', latest: '4.1.2' }
+            });
+          },
           model() {
             log.modelCalls++;
             return Promise.resolve({
@@ -80,11 +93,16 @@ function makeSdk(opts) {
               tokens: { a: 1, b: 2 },
               reference: { 1: { 1: { units: [4, 5, 6], words: 4 } } },
               sampleClips: ['clip-a', 'clip-b'],
+              reportRecited: true,      // the session does it; see below
               listen(params) {
                 log.listenParams = params;
                 const n = opts.chunks || 3;
                 let i = 0;
                 return Promise.resolve({
+                  reportRecited(surah, ayah, ayahEnd) {
+                    log.recited = { surah: surah, ayah: ayah, ayahEnd: ayahEnd };
+                    return Promise.resolve({ ok: true });
+                  },
                   chunks: {
                     [Symbol.asyncIterator]() { return this; },
                     next() {
@@ -209,6 +227,42 @@ function load() {
     eq('every evidence item is an ai_model reading', first.evidence.every((e) => e.source === 'ai_model'), true);
     ok('evidence carries the raw log-prob, not a judgement',
       typeof first.evidence[0].value === 'number' && !('wrong' in first.evidence[0]));
+  }
+
+  console.log('\n3b. prefetch, diagnose and the ayah report the rules require');
+  {
+    const { QuranLab, log } = makeSdk({ chunks: 2 });
+    const adapter = MOD.createQuranLabAdapter({ QuranLab, key: 'k' });
+    await adapter.load();
+
+    // prefetch at first launch, not at the first recitation
+    let progressed = 0;
+    const pf = await adapter.prefetch(() => { progressed++; });
+    eq('prefetch goes through the client', pf.supported, true);
+    eq('and reports progress', progressed, 1);
+
+    const d = await adapter.diagnose();
+    eq('diagnose reports the key', d.key.accepted, true);
+    eq('and the model state', d.model, 'verified');
+
+    // STE knows the ayah, so the take must report it — one search per take
+    const summary = await adapter.listen({
+      recited: { surah: 2, ayah: 255, ayahEnd: 255 }
+    });
+    eq('the take reports the ayah STE already knew', log.recited,
+      { surah: 2, ayah: 255, ayahEnd: 255 });
+    eq('and the summary says it was reported', summary.recited.reported, true);
+
+    // without a recited range it must NOT invent one
+    log.recited = null;
+    const bare = await adapter.listen({});
+    eq('no ayah known: nothing is reported', log.recited, null);
+    eq('and the summary says so', bare.recited, null);
+
+    // the pieces are on the public object
+    const api = Object.keys(adapter);
+    ok('the adapter exposes prefetch / diagnose',
+      api.indexOf('prefetch') > -1 && api.indexOf('diagnose') > -1);
   }
 
   console.log('\n4. the core refuses a model that tries to judge');

@@ -351,6 +351,11 @@
       if (typeof opts.endOnSilenceMs === 'number') params.endOnSilenceMs = opts.endOnSilenceMs;
       if (opts.stream) params.stream = opts.stream;
 
+      /* STE knows which ayah the learner chose, so it must TELL the SDK at the end
+         of the take (Rules, "Recited ayahs: one search per take"). Building a
+         second ayah search of our own is forbidden, and so is omitting this. */
+      var recited = opts.recited || null;
+
       var startedAt = Date.now();
       return Promise.resolve()
         .then(function () { return model.listen(params); })
@@ -365,10 +370,28 @@
             : null;
           if (!iter) throw fail('model_failed', 'session.chunks is not async-iterable');
 
+          function report() {
+            if (!recited) return { reported: false };
+            if (typeof session.reportRecited !== 'function') {
+              return { reported: false, reason: 'the SDK session has no reportRecited()' };
+            }
+            try {
+              return { reported: true, result: session.reportRecited(recited.surah, recited.ayah, recited.ayahEnd) };
+            } catch (e) {
+              return { reported: false, reason: e && e.message };
+            }
+          }
+
           function step() {
             return session.chunks.next().then(function (r) {
               if (r.done) {
-                return { chunks: count, lastText: lastText, endedBy: 'stream_end' };
+                var rep = report();
+                return {
+                  chunks: count, lastText: lastText, endedBy: 'stream_end',
+                  recited: recited ? { surah: recited.surah, ayah: recited.ayah,
+                    ayahEnd: recited.ayahEnd, reported: rep.reported,
+                    reason: rep.reason || null } : null
+                };
               }
               var result = chunkToResult(r.value);
               if (result) {
@@ -385,10 +408,42 @@
         });
     }
 
+    /* Download the model ahead of the first recitation, at first launch rather
+       than at the first tap. Documented: client.prefetch(). Progress optional. */
+    function prefetch(progress) {
+      return Promise.resolve()
+        .then(function () { return ensureClient(); })
+        .then(function (c) {
+          if (typeof c.prefetch !== 'function') return { supported: false };
+          return Promise.resolve(c.prefetch(function (p) {
+            if (typeof progress === 'function') {
+              try { progress(p); } catch (e) { /* a UI hook must not break this */ }
+            }
+          })).then(function () { return { supported: true }; });
+        })
+        .catch(function (err) {
+          if (err && err.code) throw err;
+          throw fail('prefetch_failed', (err && err.message) || 'prefetch failed');
+        });
+    }
+
+    /* The SDK's own report of what works: key accepted, config freshness, model
+       verification, SDK version, microphone, last error. Copied verbatim — this
+       adapter reads it, it does not interpret it. */
+    function diagnose() {
+      if (!client || typeof client.diagnose !== 'function') {
+        return Promise.reject(fail('sdk_unavailable',
+          'diagnose() needs a created client; call load() first'));
+      }
+      return Promise.resolve(client.diagnose());
+    }
+
     return {
       id: 'quran-lab/tajweedformer-v4',
       version: 'v4',
       load: load,
+      prefetch: prefetch,
+      diagnose: diagnose,
       listen: listen,
       reference: reference,
       status: function () {

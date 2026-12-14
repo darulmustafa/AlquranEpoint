@@ -123,6 +123,7 @@ ste/
 │   ├── MODULE-INTERFACES.md      every function a module exposes
 │   ├── DEVELOPMENT-ROADMAP.md    12 phases, with the blockers named
 │   ├── SDK-FACTS.md              every Quran Lab fact, dated and sourced
+│   ├── QURANLAB-SETUP.md         what the portal must be told, and what is done
 │   └── TEST-REPORT.md            the runs, the gaps, the reproduction steps
 ├── test/core.test.js             143 checks — the engine contract
 ├── test/reference.test.js        91 checks — the text and the rule sites

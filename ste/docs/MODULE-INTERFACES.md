@@ -254,7 +254,9 @@ It is inert until a page supplies both, and then:
 | Method | Behaviour |
 |---|---|
 | `load()` | `TajweedClient.create({key})` → `client.model()`; returns `{ loaded, tokens, calibration, hasReference, sampleClips }`. Never silently downloads: the caller decides. |
-| `listen({ endOnSilenceMs, onChunk, stream? })` | iterates `session.chunks`; each chunk becomes `{ model, text, isFinal, settledCount, tokens[], words[], evidence[] }` |
+| `listen({ endOnSilenceMs, onChunk, stream?, recited? })` | iterates `session.chunks`; each chunk becomes `{ model, text, isFinal, settledCount, tokens[], words[], evidence[] }`. When `recited: {surah, ayah, ayahEnd}` is given, `session.reportRecited` is called at the end; with no ayah known, nothing is reported (never a guessed range) |
+| `prefetch(progress?)` | `client.prefetch()` at first launch; returns `{supported}` |
+| `diagnose()` | `client.diagnose()` verbatim: key accepted, config freshness, model verification, SDK version, microphone |
 | `reference(surah, ayah)` | the model's own expected units, or `null` when not fetched |
 | `status()` | `{ sdkPresent, keyPresent, loaded, calibration }` |
 

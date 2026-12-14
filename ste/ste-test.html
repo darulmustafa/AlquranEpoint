@@ -256,6 +256,7 @@
   <div class="row">
     <button id="btnAiLoad" class="primary">মডেল লোড করুন</button>
     <button id="btnAiSample" disabled>নমুনা ক্লিপে চালান</button>
+    <button id="btnAiDiagnose" class="ghost" disabled>diagnose()</button>
   </div>
   <dl style="margin-top:10px">
     <dt>SDK</dt><dd id="aiSdk">লোড হয়নি</dd>
@@ -930,6 +931,7 @@
             ? Object.keys(info.calibration).join(', ')
             : 'পাওয়া যায়নি';
           $('btnAiSample').disabled = info.sampleClips ? false : true;
+          $('btnAiDiagnose').disabled = false;
           say('মডেল তৈরি। এখনো কোনো ফলাফল নেই — নমুনা ক্লিপে চালিয়ে দেখুন।', 'ok-text');
           // hand it to the engine so status() reports the truth
           try { engine.getModule('ai-adapter'); } catch (e) {}
@@ -944,12 +946,36 @@
         });
     });
 
+    $('btnAiDiagnose').addEventListener('click', function () {
+      if (!adapter) return;
+      $('btnAiDiagnose').disabled = true;
+      adapter.diagnose().then(function (d) {
+        out.style.display = 'block';
+        out.textContent = JSON.stringify(d, null, 2);
+        $('btnAiDiagnose').disabled = false;
+        var okKey = !d.key || d.key.accepted !== false;
+        say(okKey ? 'diagnose(): সব ঠিক আছে।' : 'diagnose(): key গ্রহণ হয়নি — বিস্তারিত উপরে।',
+          okKey ? 'ok-text' : 'bad-text');
+      }).catch(function (err) {
+        $('btnAiDiagnose').disabled = false;
+        say('diagnose() ব্যর্থ: ' + (err.code || err.message), 'bad-text');
+      });
+    });
+
     $('btnAiSample').addEventListener('click', function () {
       if (!adapter) return;
       $('btnAiSample').disabled = true;
       say('নমুনা ক্লিপ চালানো হচ্ছে…');
       var chunks = 0;
+      // The page knows which ayah is on screen, so the take reports it: the SDK
+      // is told once, and STE never builds a second ayah search of its own.
+      var recited = {
+        surah: parseInt($('textSurah').value, 10) || 1,
+        ayah: parseInt($('textAyah').value, 10) || 1,
+        ayahEnd: parseInt($('textAyah').value, 10) || 1
+      };
       adapter.listen({
+        recited: recited,
         endOnSilenceMs: 1500,
         onChunk: function (r) {
           chunks++;
@@ -960,7 +986,10 @@
         }
       }).then(function (summary) {
         $('btnAiSample').disabled = false;
-        say(chunks + 'টি চাঙ্ক পাওয়া গেছে। এগুলো মডেলের পড়া — STE এখনো এগুলো থেকে কোনো রায় দেয় না।',
+        var rep = summary.recited && summary.recited.reported
+          ? ' আয়াত ' + recited.surah + ':' + recited.ayah + ' রিপোর্ট করা হয়েছে।'
+          : '';
+        say(chunks + 'টি চাঙ্ক পাওয়া গেছে। এগুলো মডেলের পড়া — STE এখনো এগুলো থেকে কোনো রায় দেয় না।' + rep,
           'ok-text');
         log('info', 'মডেল নমুনা: ' + chunks + ' চাঙ্ক');
       }).catch(function (err) {
