@@ -1,0 +1,27 @@
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local tooling
+node_modules/
+.cache/
+dist/
+coverage/
+
+# Local secrets / env
+.env
+.env.*
+!.env.example
+
+# Large audio / data dumps (add via external storage if ever needed)
+audio/
+data/*.mp3
+data/*.wav

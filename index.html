@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="theme-color" content="#0b3d24"/>
+<title>AL QURAN KAREEM — Smart Quran Learning App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:ital,wght@0,400;0,700;1,400&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%230b3d24'/%3E%3Cpath d='M24 5 L29 15 L40 10 L35 21 L45 24 L35 27 L40 38 L29 33 L24 43 L19 33 L8 38 L13 27 L3 24 L13 21 L8 10 L19 15 Z' fill='none' stroke='%23c9a227' stroke-width='2'/%3E%3Ccircle cx='24' cy='24' r='5' fill='%230e7a45' stroke='%23c9a227'/%3E%3C/svg%3E"/>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="40" height="40"><path d="M24 3 L29 14 L41 9 L36 21 L47 24 L36 27 L41 39 L29 34 L24 45 L19 34 L7 39 L12 27 L1 24 L12 21 L7 9 L19 14 Z" fill="none" stroke="#c9a227" stroke-width="2"/><circle cx="24" cy="24" r="6" fill="#0e7a45" stroke="#c9a227" stroke-width="1.5"/></svg>
+    </span>
+    <div>
+      <h1>AL QURAN KAREEM</h1>
+      <p>স্মার্ট কুরআন শেখার অ্যাপ</p>
+    </div>
+  </div>
+  <button id="themeToggle" class="icon-btn" aria-label="থিম বদলান">☀️</button>
+</header>
+
+<main>
+  <!-- ============ HOME ============ -->
+  <section id="view-home" class="view active">
+    <div class="hero">
+      <h2>আসসালামু আলাইকুম</h2>
+      <p>পড়ুন • শুনুন • নিজের তিলাওয়াত যাচাই করুন</p>
+    </div>
+
+    <div class="card" id="homeNextPrayer">
+      <div class="card-title">🕌 পরবর্তী নামাজ</div>
+      <div id="homePrayerBody" class="muted">লোকেশন দেওয়ার পর এখানে দেখাবে…</div>
+    </div>
+
+    <div class="card" id="homeLastReading">
+      <div class="card-title">📖 শেষ পড়া</div>
+      <div id="homeLastBody" class="muted">এখনো কিছু পড়া হয়নি।</div>
+    </div>
+
+    <div class="quick-grid">
+      <button class="quick" data-goto="quran"><span>📖</span>কুরআন পড়ুন</button>
+      <button class="quick" data-goto="prayer"><span>🕌</span>নামাজের সময়</button>
+      <button class="quick" data-goto="qibla"><span>🧭</span>কিবলা কম্পাস</button>
+      <button class="quick" id="quickTracker"><span>🎤</span>তিলাওয়াত ট্র্যাকার</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🔖 বুকমার্ক</div>
+      <div id="homeBookmarks" class="muted">কোনো বুকমার্ক নেই। রিডারে আয়াতের পাশে 🔖 চাপুন।</div>
+    </div>
+
+    <div class="card note-card">
+      <div class="card-title">ℹ️ Tracker সম্পর্কে</div>
+      <p>মাইক্রোফোন ট্র্যাকার আপনার তিলাওয়াতের <b>শব্দ ও ক্রম</b> স্ক্রিনের আয়াতের সঙ্গে মিলিয়ে দেখায় (বর্তমানে সব ফল অনিশ্চিত হিসেবে দেখানো হয়; অডিও উচ্চারণ যাচাই নয়)। এটি তাজবিদ/মাখরাজের নির্ভুল যাচাই নয় — সেটি ভবিষ্যৎ AI ধাপের কাজ।</p>
+    </div>
+  </section>
+
+  <!-- ============ QURAN LIST ============ -->
+  <section id="view-quran" class="view">
+    <h2 class="view-title">কুরআন</h2>
+    <div class="tabs">
+      <button class="tab active" data-mode="surah">সূরা (১১৪)</button>
+      <button class="tab" data-mode="page">পৃষ্ঠা (৬০৪)</button>
+    </div>
+    <div id="surahPane">
+      <input id="quranSearch" class="search" type="search" placeholder="সূরা খুঁজুন — নাম বা নম্বর…"/>
+      <div id="surahList"><p class="muted center">লোড হচ্ছে…</p></div>
+    </div>
+    <div id="pagePane" hidden>
+      <div class="card">
+        <label>পৃষ্ঠা নম্বর (১–৬০৪)
+          <input id="pageInput" type="number" min="1" max="604" value="1"/>
+        </label>
+        <button id="openPageBtn" class="primary">পৃষ্ঠা খুলুন</button>
+        <p class="hint">পৃষ্ঠা-ভিত্তিক পাঠ Tracker-এর জন্য বিশেষভাবে উপযোগী — যেখানে থাকবেন, সেখান থেকেই তিলাওয়াত অনুসরণ করবে।</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ READER ============ -->
+  <section id="view-reader" class="view">
+    <div class="reader-head">
+      <button id="readerBack" class="icon-btn" aria-label="পেছনে">←</button>
+      <div class="reader-title">
+        <h2 id="readerTitle">—</h2>
+        <p id="readerSub">—</p>
+      </div>
+      <button id="playAllBtn" class="icon-btn" aria-label="সব আয়াত শুনুন">▶</button>
+    </div>
+
+    <div class="font-row card">
+      <label>আরবি ফন্টের আকার</label>
+      <input type="range" id="fontSize" min="20" max="50" step="2" value="30"/>
+      <span id="fontSizeVal">30</span>
+    </div>
+
+    <div class="tracker-bar card" id="trackerBar">
+      <button id="micBtn" class="mic-btn" aria-label="মাইক্রোফোন চালু/বন্ধ">🎤</button>
+      <div class="tracker-info">
+        <div id="trackerStatus" role="status" aria-live="polite">ট্র্যাকার প্রস্তুত — মাইক্রোফোন চাপুন</div>
+        <div class="chips">
+          <span class="chip">শোনা শব্দ <b id="stHeard">0</b></span>
+          <span class="chip">ক্রমে মিলেছে <b id="stAligned">0</b></span>
+          <span class="chip">নির্ভুলতা <b id="stAcc">যাচাই হয়নি</b></span>
+        </div>
+      </div>
+      <button id="transcriptToggle" class="mini-btn">ট্রান্সক্রিপ্ট</button>
+    </div>
+    <div id="transcriptPanel" class="card" hidden>
+      <div class="card-title">শনাক্ত হওয়া তিলাওয়াত</div>
+      <p id="transcriptText" class="muted">—</p>
+      <p id="extraWords" class="muted"></p>
+    </div>
+    <p class="tracker-note">⚠️ শব্দ শনাক্তকরণ পরীক্ষামূলক, রঙগুলো অনিশ্চিত; তাজবিদ বা মাখরাজ যাচাই নয়। ব্রাউজারের স্পিচ সেবা অডিও তার সার্ভারে পাঠাতে পারে।</p>
+    <div class="card" id="audioAnalysis">
+      <div class="card-title">🔬 তাজবিদ অডিও ইঞ্জিন — পরীক্ষামূলক ভিত্তি</div>
+      <p>এই মাইক পরীক্ষা অডিও শুধু ডিভাইসের মেমোরিতে পড়ে; রেকর্ড বা আপলোড করে না। এটি তাজবিদ, মাখরাজ বা মদ্দের শুদ্ধতা যাচাই করে না।</p>
+      <button class="primary" id="audioTestBtn">মাইক্রোফোন সিগন্যাল পরীক্ষা শুরু</button>
+      <p id="audioTestStatus" role="status" class="hint">বন্ধ</p>
+      <p class="hint">নির্ভরযোগ্য বিচার করতে বিশেষায়িত মডেল ও আলেম/শিক্ষক দিয়ে যাচাই জরুরি। AI কোনো যোগ্য শিক্ষকের বিকল্প নয়।</p>
+      <p class="hint"><a href="https://obadx.github.io/quran-muaalem/" target="_blank" rel="noopener noreferrer">Quran Muaalem-এর আলাদা গবেষণা ডেমো খুলুন ↗</a> — এটি তৃতীয় পক্ষের সেবা; তাদের গোপনীয়তা ও অনুমতি যাচাই করুন। এই অ্যাপ নিজে কোনো অডিও সেখানে পাঠায় না।</p>
+    </div>
+
+    <div id="ayahsContainer"></div>
+
+    <div class="reader-nav">
+      <button id="prevBtn" class="nav-btn">← আগের</button>
+      <button id="nextBtn" class="nav-btn">পরের →</button>
+    </div>
+  </section>
+
+  <!-- ============ PRAYER ============ -->
+  <section id="view-prayer" class="view">
+    <h2 class="view-title">নামাজের সময়</h2>
+    <div class="card">
+      <div id="locStatus" class="muted">লোকেশন পাওয়া যায়নি।</div>
+      <button id="getLocBtn" class="primary">📍 আমার লোকেশন দিন</button>
+      <label>গণনা পদ্ধতি
+        <select id="methodSelect">
+          <option value="3">Muslim World League</option>
+          <option value="7" selected>Singapore (বাংলাদেশে প্রচলিত)</option>
+          <option value="1">Karachi — University of Islamic Sciences</option>
+          <option value="2">Islamic Society of North America</option>
+          <option value="4">Umm Al-Qura, Makkah</option>
+          <option value="5">Egyptian General Authority</option>
+          <option value="0">Shia Ithna-Ansari</option>
+        </select>
+      </label>
+      <label>আসরের হিসাব (মাযহাব)
+        <select id="schoolSelect">
+          <option value="1" selected>হানাফি (আসর দেরিতে)</option>
+          <option value="0">শাফেঈ / মালিকি / হাম্বলি (আসর আগে)</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="notifyToggle"/> নামাজের সময় নোটিফিকেশন পাঠান</label>
+    </div>
+
+    <div class="card countdown-card">
+      <div class="muted">পরবর্তী নামাজ</div>
+      <div id="nextPrayerName">—</div>
+      <div id="countdown">--:--:--</div>
+      <div id="hijriDate" class="muted"></div>
+    </div>
+
+    <div id="timingsList"></div>
+  </section>
+
+  <!-- ============ QIBLA ============ -->
+  <section id="view-qibla" class="view">
+    <h2 class="view-title">কিবলা কম্পাস</h2>
+    <div class="compass-wrap">
+      <div class="compass-top">▲</div>
+      <div class="compass" id="compass">
+        <div class="dial" id="dial">
+          <span class="cardinal n">N</span>
+          <span class="cardinal e">E</span>
+          <span class="cardinal s">S</span>
+          <span class="cardinal w">W</span>
+          <div class="kaaba-arm" id="kaabaArm"><span class="kaaba-marker">🕋</span></div>
+        </div>
+        <div class="center-dot"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div>কিবলার দিক: <b id="qiblaBearing">—</b>°</div>
+      <div>কাবা থেকে দূরত্ব: <b id="qiblaDist">—</b> কিমি</div>
+      <div>ডিভাইসের বর্তমান দিক: <b id="headingReadout">—</b>°</div>
+      <button id="compassPermBtn" class="primary">🧭 কম্পাস সেন্সর চালু করুন</button>
+      <label>সেন্সর না থাকলে ম্যানুয়াল ঘূর্ণন
+        <input type="range" id="manualHeading" min="0" max="359" value="0"/>
+      </label>
+      <p class="hint">ক্যালিব্রেশন: ফোনটি সমতলে রেখে আকাশের দিকে ধরে <b>৮-আকৃতিতে</b> কয়েকবার ঘোরান। 🕋 চিহ্নটি উপরের ▲-এর দিকে এলে সেটিই কিবলার দিক।</p>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom-nav">
+  <button data-view="home" class="active"><span class="nav-ico">🏠</span><span>হোম</span></button>
+  <button data-view="quran"><span class="nav-ico">📖</span><span>কুরআন</span></button>
+  <button data-view="prayer"><span class="nav-ico">🕌</span><span>নামাজ</span></button>
+  <button data-view="qibla"><span class="nav-ico">🧭</span><span>কিবলা</span></button>
+</nav>
+
+<div id="toast" role="status"></div>
+
+<script src="js/tracker.js"></script>
+<script src="js/recitation-analysis.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
