@@ -136,8 +136,9 @@
     <section class="card ste-measure-card" id="steMeasurePanel" aria-labelledby="steMeasureTitle">
       <h3 class="card-title" id="steMeasureTitle">🔬 পুরো আয়াতের মডেল–reference মাপ</h3>
       <p class="hint">একটি আয়াত বেছে নিন, তারপর স্পষ্ট সম্মতিতে Quran Lab মডেল চালান। মডেল ও reference প্রথমবার ডাউনলোড হবে (প্রায় ৫৫ MB মডেল); মাইক্রোফোনটি Quran Lab SDK ব্যবহার করবে, আর নীরব বিরতিতে take শেষ হবে। মাপটি মডেলের আউটপুট ও তার নিজস্ব reference-এর তুলনা—রায়, স্কোর বা ভুলের ঘোষণা নয়।</p>
-      <label for="steMeasureAyah">যে আয়াতটি পড়বেন</label>
-      <select id="steMeasureAyah" disabled><option>আগে কুরআনের পাঠ খুলুন</option></select>
+      <label for="steMeasureAyah">যে আয়াতটি পড়বেন (সূরা:আয়াত)</label>
+      <input id="steMeasureAyah" type="text" inputmode="numeric" autocomplete="off" value="" placeholder="যেমন 1:1" pattern="[0-9]+:[0-9]+" disabled>
+      <p class="hint">শুধু বর্তমান খোলা পাঠে থাকা আয়াত দিন। উদাহরণ: 1:1।</p>
       <label for="steMeasureKey">Quran Lab web key (এই সেশনে ব্যবহার হবে; সংরক্ষণ হবে না)</label>
       <input id="steMeasureKey" type="password" autocomplete="off" spellcheck="false" placeholder="নিজের darulmustafa.github.io-এর web key দিন"/>
       <div class="ste-measure-actions">
@@ -146,6 +147,12 @@
       </div>
       <p id="steMeasureStatus" class="hint" role="status" aria-live="polite">মডেল এখনো লোড হয়নি। আপনার key না থাকলে এই পরীক্ষামূলক মাপ চালু করা যাবে না।</p>
       <div id="steMeasureResult" class="ste-measure-result" hidden aria-live="polite"></div>
+      <details id="steMeasureDetails" class="ste-measure-details" hidden>
+        <summary>সাইটভিত্তিক calibration comparison (রায় নয়)</summary>
+        <ul id="steMeasureFlagDetails"></ul>
+        <button class="mini-btn" id="steCopyMeasureJson">মাপের JSON কপি</button>
+        <pre id="steMeasureJson" hidden></pre>
+      </details>
       <p class="hint ste-privacy-note">এই বৈশিষ্ট্য চালু করলে Quran Lab-এর script/model ও reference এই ব্রাউজারে ডাউনলোড হবে এবং SDK মাইক্রোফোন ব্যবহার করবে। key এই পেজের input থেকে শুধু চলতি সেশনে ব্যবহৃত হয়; অ্যাপে/localStorage-এ লেখা হয় না। নিশ্চিত key ও provider-এর বর্তমান privacy তথ্য যাচাই করেই চালান।</p>
     </section>
     <div id="trackerHint" class="card hint-card" hidden>

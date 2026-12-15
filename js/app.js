@@ -864,6 +864,7 @@
       rendered.then(function () {
         tracker.setTarget(trackerWords);
         resetTrackerUI();
+        refreshSteTargets();
       });
     } else {
       tracker.setTarget(trackerWords);
@@ -1134,30 +1135,39 @@
   });
 
   /* ---------------- Whole-ayah Quran Lab measurement ---------------- */
+  function currentSteAyahs() {
+    var ayahs = state.current && Array.isArray(state.current.ayahs) ? state.current.ayahs.slice() : [];
+    if (ayahs.length) return ayahs;
+    // Offline mushaf mode may render page data without translation/API ayahs.
+    // Verse-end markers still provide the exact printed surah:ayah keys.
+    var seen = {};
+    document.querySelectorAll('#ayahsContainer .mp-end[data-vk]').forEach(function (el) {
+      var match = (el.getAttribute('data-vk') || '').match(/^(\d+):(\d+)$/);
+      if (!match) return;
+      var key = match[1] + ':' + match[2];
+      if (seen[key]) return;
+      seen[key] = true;
+      ayahs.push({ surah: +match[1], numberInSurah: +match[2] });
+    });
+    return ayahs;
+  }
+
   function refreshSteTargets() {
-    var select = $('steMeasureAyah');
-    if (!select) return;
-    var previous = select.value;
-    var ayahs = state.current && Array.isArray(state.current.ayahs) ? state.current.ayahs : [];
-    select.textContent = '';
+    var input = $('steMeasureAyah');
+    if (!input) return;
+    var previous = input.value.trim();
+    var ayahs = currentSteAyahs();
     if (!ayahs.length) {
-      var empty = document.createElement('option');
-      empty.textContent = 'আগে কুরআনের পাঠ খুলুন';
-      select.appendChild(empty);
-      select.disabled = true;
+      input.value = '';
+      input.disabled = true;
+      input.placeholder = 'আগে কুরআনের পাঠ খুলুন';
       $('steStartMeasureBtn').disabled = true;
       return;
     }
-    ayahs.forEach(function (a) {
-      var option = document.createElement('option');
-      option.value = a.surah + ':' + a.numberInSurah;
-      option.textContent = 'সূরা ' + a.surah + ' • আয়াত ' + a.numberInSurah;
-      select.appendChild(option);
-    });
-    select.disabled = steBusy;
-    var hasPrevious = Array.prototype.some.call(select.options, function (o) { return o.value === previous; });
-    if (hasPrevious) select.value = previous;
-    else if (ayahs.length) select.value = ayahs[0].surah + ':' + ayahs[0].numberInSurah;
+    input.disabled = steBusy;
+    input.placeholder = 'যেমন ' + ayahs[0].surah + ':' + ayahs[0].numberInSurah;
+    var hasPrevious = ayahs.some(function (a) { return (a.surah + ':' + a.numberInSurah) === previous; });
+    input.value = hasPrevious ? previous : (ayahs[0].surah + ':' + ayahs[0].numberInSurah);
     $('steStartMeasureBtn').disabled = !steModelReady || steBusy;
   }
 
@@ -1282,17 +1292,87 @@
     note.className = 'hint';
     note.textContent = 'মাপ মডেলের live calibration, threshold, fusion weight ও preset থেকে এসেছে। কোনো possible_issue observation বা score তৈরি হয়নি।';
     box.appendChild(note);
+
+    var detailRows = [];
+    result.sites.forEach(function (site) {
+      (site.classes || []).forEach(function (row) {
+        if (!row.flagged) return;
+        detailRows.push({
+          unitIndex: site.i,
+          wordIndex: site.word,
+          class: row.class,
+          alternative: row.label,
+          fusedNats: row.fused,
+          thresholdNats: row.threshold,
+          status: row.status,
+          llrLogProbs: row.llr_log_probs,
+          llrInter1: row.llr_inter1
+        });
+      });
+    });
+    var details = $('steMeasureDetails');
+    var list = $('steMeasureFlagDetails');
+    list.textContent = '';
+    details.hidden = false;
+    if (!detailRows.length) {
+      var noFlag = document.createElement('li');
+      noFlag.textContent = 'এই preset-এ threshold অতিক্রম করা site নেই।';
+      list.appendChild(noFlag);
+    } else {
+      detailRows.forEach(function (row) {
+        var item = document.createElement('li');
+        item.textContent = 'unit ' + row.unitIndex + ' • word ' + (row.wordIndex + 1) +
+          ' • ' + row.class + ' • বিকল্প ' + row.alternative +
+          ' • fused ' + row.fusedNats + ' nats / threshold ' + row.thresholdNats +
+          ' • status ' + row.status + ' — model/reference comparison, verdict নয়';
+        list.appendChild(item);
+      });
+    }
+    var report = {
+      schema: 'ste-main-measurement/1',
+      kind: 'model_reference_comparison',
+      recited: result.recited,
+      context: result.context,
+      thresholdSet: result.thresholdSet,
+      frames: result.frames,
+      siteCount: result.siteCount,
+      flaggedSiteCount: result.flaggedSiteCount,
+      statuses: result.statuses,
+      logLikelihoodNats: { log_probs: result.llLogProbs, inter1_log_probs: result.llInter1 },
+      flaggedSites: detailRows,
+      note: 'Measurement only. Not a verdict, score, or possible_issue. No audio or key is included.'
+    };
+    $('steMeasureJson').textContent = JSON.stringify(report, null, 2);
+    $('steCopyMeasureJson').onclick = function () {
+      var text = $('steMeasureJson').textContent;
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        $('steMeasureJson').hidden = false;
+        details.open = true;
+        steStatus('নিরাপদ clipboard API নেই; JSON-টি খুলে কপি করুন।');
+        return;
+      }
+      navigator.clipboard.writeText(text).then(function () {
+        steStatus('সাইটভিত্তিক JSON কপি হয়েছে; এতে অডিও বা key নেই।');
+      }).catch(function () {
+        $('steMeasureJson').hidden = false;
+        details.open = true;
+        steStatus('কপি করা যায়নি; JSON-টি খুলে হাতে কপি করুন।');
+      });
+    };
   }
 
   $('steStartMeasureBtn').addEventListener('click', function () {
     if (!steModelReady || !steAdapter || steBusy) return;
-    var parts = $('steMeasureAyah').value.split(':').map(Number);
-    var recited = { surah: parts[0], ayah: parts[1], ayahEnd: parts[1] };
-    if (!Number.isInteger(recited.surah) || !Number.isInteger(recited.ayah)) {
-      steStatus('আগে বর্তমান পাঠ থেকে একটি আয়াত বেছে নিন।', true); return;
-    }
+    var match = $('steMeasureAyah').value.trim().match(/^(\d{1,3}):(\d{1,3})$/);
+    if (!match) { steStatus('সূরা:আয়াত আকারে দিন, যেমন 1:1।', true); return; }
+    var recited = { surah: +match[1], ayah: +match[2], ayahEnd: +match[2] };
+    var inCurrentText = currentSteAyahs().some(function (a) {
+      return a.surah === recited.surah && a.numberInSurah === recited.ayah;
+    });
+    if (!inCurrentText) { steStatus('এই আয়াতটি বর্তমান খোলা পাঠে নেই; পাঠের ভেতরের সূরা:আয়াত দিন।', true); return; }
     if (!window.confirm('মাইক্রোফোনে শুধু সূরা ' + recited.surah + ', আয়াত ' + recited.ayah + ' পড়ুন। SDK নীরব বিরতিতে take শেষ করবে। শুরু করবেন?')) return;
     $('steMeasureResult').hidden = true;
+    $('steMeasureDetails').hidden = true;
     $('steStartMeasureBtn').disabled = true;
     setSteBusy(true);
     steStatus('SDK মাইক্রোফোন শুনছে — নির্বাচিত আয়াত পড়ুন; শেষ হলে একটু নীরব থাকুন।');

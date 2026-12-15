@@ -224,6 +224,11 @@ main{max-width:760px;margin:0 auto;padding:16px}
 [data-theme="dark"] .ste-measure-result h4{color:var(--gold-soft)}
 .ste-measure-result ul{padding-inline-start:22px;margin:8px 0}
 .ste-privacy-note{font-size:.78rem;margin-bottom:0}
+.ste-measure-details{margin-top:10px;font-size:.86rem}
+.ste-measure-details summary{cursor:pointer;font-weight:600;color:var(--green)}
+[data-theme="dark"] .ste-measure-details summary{color:var(--gold-soft)}
+.ste-measure-details li{margin:6px 0;line-height:1.6}
+.ste-measure-details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;background:var(--surface-2);padding:10px;border-radius:8px;font-size:.75rem}
 #steMeasureAyah{direction:ltr}
 #transcriptText{direction:rtl;text-align:right;font-family:'Amiri Quran','Amiri',serif;font-size:1.05rem;line-height:1.9}
 

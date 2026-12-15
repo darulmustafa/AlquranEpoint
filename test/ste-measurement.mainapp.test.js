@@ -66,7 +66,7 @@ const takeHeads = {
   names: ['log_probs', 'inter1_log_probs'],
   get(name) { return { name, kind: 'ctc', frameMs: 40, frames: 4, classes: 38, values: flat }; }
 };
-let reportRecited = null, createdKey = null;
+let reportRecited = null, createdKey = null, listenCalls = 0;
 const reference = {
   isDownloaded: false,
   fetch: async function () { this.isDownloaded = true; },
@@ -79,6 +79,7 @@ const model = {
   tokens: { count: 38, blank: 0, wordBar: 1, name: (id) => 'token-' + id, id: () => null },
   reference,
   listen: async function (params) {
+    listenCalls++;
     check('SDK gets the automatic silence cutoff', params.endOnSilenceMs === 2500);
     return {
       chunks: { async *[Symbol.asyncIterator]() {
@@ -116,10 +117,16 @@ const tick = ms => new Promise(resolve => setTimeout(resolve, ms || 15));
   for (let i = 0; i < 30 && doc.getElementById('steStartMeasureBtn').disabled; i++) await tick();
   check('model and reference load only after explicit button', !doc.getElementById('steStartMeasureBtn').disabled);
   check('runtime key is passed to client and cleared from the input', createdKey === 'ephemeral-test-key' && doc.getElementById('steMeasureKey').value === '');
+  doc.getElementById('steMeasureAyah').value = '3:1';
+  doc.getElementById('steStartMeasureBtn').click();
+  check('ayah outside the open reading is rejected before model listen', listenCalls === 0 && /বর্তমান খোলা পাঠে নেই/.test(doc.getElementById('steMeasureStatus').textContent));
+  doc.getElementById('steMeasureAyah').value = '1:1';
   doc.getElementById('steStartMeasureBtn').click();
   for (let i = 0; i < 60 && doc.getElementById('steMeasureResult').hidden; i++) await tick();
   check('selected ayah is reported to the SDK', JSON.stringify(reportRecited) === JSON.stringify([1, 1, 1]));
   check('whole-take measurement is displayed', !doc.getElementById('steMeasureResult').hidden && /মডেল–reference তুলনা সম্পন্ন/.test(doc.getElementById('steMeasureResult').textContent));
+  check('site detail and a safe diagnostic JSON are available', !doc.getElementById('steMeasureDetails').hidden && doc.getElementById('steMeasureJson').textContent.includes('ste-main-measurement/1'));
+  check('diagnostic JSON excludes the supplied key and audio', !doc.getElementById('steMeasureJson').textContent.includes('ephemeral-test-key') && !/audioData|pcm|Float32Array/.test(doc.getElementById('steMeasureJson').textContent));
   check('the result contains no learner accusation', !/আপনি ভুল|আপনার ভুল|ভুল করেছেন/.test(doc.getElementById('steMeasureResult').textContent));
   check('default preset comes from the live model calibration', /balanced preset/.test(doc.getElementById('steMeasureResult').textContent));
   console.log(failures ? failures + ' FAILURE(S)' : 'Main-app live-flow smoke: ALL CHECKS PASSED');
