@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 156 + 113 + 61 + 44 = 665 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 157 + 113 + 61 + 44 = 666 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **156** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **157** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **113** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -1271,11 +1271,11 @@ first time the measurement is computed from the model's actual whole-take heads.
 | core | 144 | 144 |
 | reference | 91 | 91 |
 | audio | 56 | 56 |
-| ai | 126 | **156** (+30: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
+| ai | 126 | **157** (+31: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
 | ctc | 50 | **113** (+63: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
 | timing | 61 | 61 |
 | feedback | 44 | 44 |
-| **total** | 572 | **665** |
+| **total** | 572 | **666** |
 
 
 ### Live calibration received after that run
@@ -1302,3 +1302,19 @@ contains the badge and visible text. After the sample completes and the evidence
 card finishes, clicking **“রেফারেন্স / প্রমাণ JSON”** now gives one dump with the
 reference, take-head shapes and the card's actual result. This makes a missing
 `finish()` head distinguishable from a failure later in the evidence engine.
+
+
+### First live whole-take measurement, and a label correction
+
+The build-20261214.8 probe finally carried the result: `takeHeads.present=true`,
+`takeHeadsError=null`; both fused heads are Float32Array, `144 × 38` at 40 ms
+(`valuesLength=5472`). The timing head is `288 × 38`, qalqalah `288 × 3`, gem
+`288 × 2`. The evidence card ran: 21-unit reference path, 12 consonant sites,
+balanced preset, and no flags. Its full-sequence likelihoods were −0.300182 nats
+(`log_probs`) and −1.723139 (`inter1_log_probs` after the specified preparation).
+Every site's best fused alternative remained below its calibrated balanced
+threshold. This is consistent with the displayed decoded phones matching the
+expected units; it is not a verdict about the recitation. The card's final
+no-flags sentence mistakenly said `strict` even though the threshold and card
+badge were balanced. Build 20261214.9 makes that sentence use `res.thresholdSet`
+and adds a regression check.
