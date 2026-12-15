@@ -211,7 +211,8 @@ and thresholds (`qalqalah.tau` / `preset_tau`, `gemination.tau`, `madd.cuts` / `
 8. per site and class keep the alternative with the largest fused value (ties: first in step 5's order);
 9. flag a class at a site when its status lets it show **and** `fused > thresholds.<set>`
    (strictly); the site's class is the flagged class with the largest fused value
-   (ties: the calibration's `classes` order); default set `strict`; only `validated` may show
+   (ties: the calibration's `classes` order); default set is `calibration.default_preset`
+   (`balanced` in this v4.0 live calibration); only `validated` may show
    unless the learner opted in; `off` never shows.
 
 Steps 10–14 (spans on `timing_log_probs`, lengthening, qalqalah, gemination, per-word readout)

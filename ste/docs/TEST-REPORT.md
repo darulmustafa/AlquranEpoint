@@ -5,15 +5,15 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 153 + 112 + 61 + 44 = 661 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 154 + 113 + 61 + 44 = 663 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **153** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
-| `node ste/test/ctc.test.js` | **112** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
+| `node ste/test/ai.test.js` | **154** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ctc.test.js` | **113** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
 
@@ -1232,13 +1232,13 @@ deletions at both ends and the empty base: worst difference under 1e-8 nats.
 - `fused = a·llr_A + (1−a)·llr_B`, non-finite → −30, clipped after fusing;
 - `a` is `fusion.a.<class>` else `fusion.a.default` — from the calibration;
 - the flag test is **strictly greater** than `contexts.<ctx>.sites.<class>.thresholds.<set>`;
-  the default set is `strict`; only `validated` shows by default, `experimental` /
+  the default set comes from `calibration.default_preset` (`balanced` for live v4.0); only `validated` shows by default, `experimental` /
   `unverified` only on opt-in, `off` never;
 - every threshold, weight, clip, status and class order is read from the wrapper's
   `.json` at runtime; two tests assert the live numbers (−0.4281, 2.0384, …) appear
   nowhere in the source.
 
-**What is shown.** A new card on `ste/ste-test.html` (build 20261214.6) prints, per
+**What is shown.** A new card on `ste/ste-test.html` (build 20261214.7) prints, per
 site: the class, the alternative the model heard (named with `model.tokens`), the
 ratio on each head, the fused value, the threshold and the status — flagged only
 where the documented rule flags. It says explicitly that this is a measurement, not
@@ -1271,8 +1271,21 @@ first time the measurement is computed from the model's actual whole-take heads.
 | core | 144 | 144 |
 | reference | 91 | 91 |
 | audio | 56 | 56 |
-| ai | 126 | **153** (+27: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
-| ctc | 50 | **112** (+62: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
+| ai | 126 | **154** (+28: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
+| ctc | 50 | **113** (+63: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
 | timing | 61 | 61 |
 | feedback | 44 | 44 |
-| **total** | 572 | **661** |
+| **total** | 572 | **663** |
+
+
+### Live calibration received after that run
+
+The user's build-20261214.6 probe has now supplied the full live calibration wrapper
+and `.json` for v4.0 (`sha256 747b7b4cff040efbd46b2ef709f9344c35771b109a4ca1bee1e52b65a5bd991c`).
+It confirms `default_preset: balanced`, `fusion.clip: [-30, 30]`, and the documented
+`inter1_prep`. The earlier page had hard-coded `strict`; that did **not** honor the
+model's default. Build 20261214.7 now takes `calibration.default_preset` at runtime
+(`balanced` for this live v4.0), and a regression test locks that in. This is a real
+calibration fact, not a value inferred from the repo fixture. The same live probe
+shows `vowel_ins` is `validated` and `gemination` is `off` in `c16_l64`; statuses
+are likewise always read from the model's `.json`.

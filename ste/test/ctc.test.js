@@ -351,7 +351,7 @@ console.log('\n8. the documented check: sites, alternatives, classes, flags');
   // fusion names its heads, the weights are per class with a default, the clip
   // is a pair and the inter1 preparation is stated in words.
   const calibration = {
-    format: 'quranlab.tajweed-calibration/1', model_id: 'v4.0', default_context: 'c16_l64',
+    format: 'quranlab.tajweed-calibration/1', model_id: 'v4.0', default_context: 'c16_l64', default_preset: 'balanced',
     classes: ['vowel_sub', 'vowel_del', 'vowel_ins', 'short_to_long', 'long_to_short', 'cons_sub', 'cons_del', 'insertion'],
     contexts: {
       c16_l64: {
@@ -389,6 +389,13 @@ console.log('\n8. the documented check: sites, alternatives, classes, flags');
     ev.thresholdFor('c99', 'vowel_sub', 'strict'), null);
   eq('the fusion is the one the calibration names',
     ev.fusionFor('c16_l64').heads, ['log_probs', 'inter1_log_probs']);
+  eq('an omitted threshold set uses calibration.default_preset',
+    ev.measurePlace({
+      class: 'vowel_sub', expected: [1], alternatives: [[2]],
+      heads: { log_probs: [Float64Array.from([Math.log(0.2), Math.log(0.3), Math.log(0.5)])],
+        inter1_log_probs: [Float64Array.from([Math.log(0.2), Math.log(0.3), Math.log(0.5)])] },
+      calibration: wrapper, context: 'c16_l64', finished: true
+    }).thresholdSet, 'balanced');
 
   // Step 1: the word bar ends a word and is dropped; word index kept.
   const ref = { units: [3, 32, 13, 25, 32, 1, 24, 34, 27, 32],

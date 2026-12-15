@@ -343,7 +343,7 @@
      *   vocab           token names by id (model.tokens), for labels only
      *   context         calibration context the take ran in (default: the
      *                   calibration's default_context)
-     *   thresholdSet    'strict' (default) | 'balanced' | 'sensitive' | 'very_sensitive'
+     *   thresholdSet    explicit set, otherwise calibration.default_preset (v4.0: balanced)
      *   optIn           class names (or 'madd' etc.) the learner chose beyond
      *                   `validated`; by default only `validated` may flag
      *   finished        boolean — a running take is refused
@@ -359,7 +359,7 @@
       var found = contextBlock(input.context, cal);
       if (!found) return { skipped: 'the calibration has no context ' + JSON.stringify(input.context || null) };
       var context = found.name;
-      var set = input.thresholdSet || 'strict';
+      var set = input.thresholdSet || cal.default_preset || 'strict';
       var blank = typeof input.blank === 'number' ? input.blank : 0;
       var wordBar = typeof input.wordBar === 'number' ? input.wordBar : WORD_BAR;
       var frames = input.frames;
@@ -576,7 +576,7 @@
         wordIndex: input.wordIndex === undefined ? null : input.wordIndex,
         unitIndex: input.unitIndex === undefined ? null : input.unitIndex,
         class: input.class,
-        thresholdSet: input.thresholdSet || 'strict',
+        thresholdSet: input.thresholdSet || (calibrationJson(input.calibration || calibration) || {}).default_preset || 'strict',
         headLogProb: expectedMain,
         headEarlyLogProb: expectedEarly,
         llrMain: main.llr,

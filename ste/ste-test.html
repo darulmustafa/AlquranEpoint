@@ -111,7 +111,7 @@
 
 <h1>Salamot Tajweed Engine — Phase 7</h1>
 <p class="sub">টেস্ট পেজ • v0.5.0 • এটি মূল অ্যাপ থেকে সম্পূর্ণ আলাদা এবং মূল অ্যাপের কোনো ফিচার বদলায় না</p>
-<p class="sub" id="pageBuild">build: 20261214.6 — পুরনো ক্যাশ থাকলে Ctrl+Shift+R (hard refresh) করুন</p>
+<p class="sub" id="pageBuild">build: 20261214.7 — পুরনো ক্যাশ থাকলে Ctrl+Shift+R (hard refresh) করুন</p>
 
 <div class="demo-banner" id="demoBanner">
   ⚠ DEMO MODE — এই পেজের সব Observation কৃত্রিম নমুনা, প্রকৃত তিলাওয়াতের মূল্যায়ন নয়।
@@ -288,7 +288,7 @@
     forward-এর log-likelihood ratio মাপা হয় — ঠিক যেমন docs-এর “The steps” বলেছে।
     প্রান্তিক, ওজন <code>a</code>, clip আর <code>inter1</code>-এর প্রস্তুতি সবই
     <b>মডেলের ক্যালিব্রেশন থেকে রানটাইমে</b> পড়া; কোথাও কপি করা নয়।
-    শুধু <code>validated</code> শ্রেণিই ফ্ল্যাগ হতে পারে (ডিফল্ট <code>strict</code> সেট)।
+    শুধু <code>validated</code> শ্রেণিই ফ্ল্যাগ হতে পারে (ডিফল্ট <code>balanced</code> সেট — ক্যালিব্রেশনে যেমন বলা আছে)।
   </p>
   <dl style="margin:0 0 8px">
     <dt>টেকের হেড</dt><dd id="evHeads" style="font-size:.85em">—</dd>
@@ -375,24 +375,24 @@
   স্বয়ংক্রিয় পরীক্ষা: <code>node ste/test/core.test.js</code> — ফলাফল <code>ste/docs/TEST-REPORT.md</code>।
 </p>
 
-<script src="ste-core.js?v=20261214.6"></script>
-<script src="data/ste-reference.js?v=20261214.6"></script>
-<script src="data/ste-tajweed-rules.js?v=20261214.6"></script>
-<script src="data/ste-words.js?v=20261214.6"></script>
-<script src="data/ste-words-index.js?v=20261214.6"></script>
-<script src="modules/arabic-text.js?v=20261214.6"></script>
-<script src="modules/rule-sites.js?v=20261214.6"></script>
-<script src="modules/ayah-store.js?v=20261214.6"></script>
-<script src="modules/quran-reference.js?v=20261214.6"></script>
-<script src="modules/tajweed-rules.js?v=20261214.6"></script>
-<script src="modules/audio-dsp.js?v=20261214.6"></script>
-<script src="modules/audio-engine.js?v=20261214.6"></script>
-<script src="modules/ctc-forward.js?v=20261214.6"></script>
-<script src="modules/evidence-engine.js?v=20261214.6"></script>
-<script src="modules/ai-adapter.js?v=20261214.6"></script>
-<script src="modules/timing-engine.js?v=20261214.6"></script>
-<script src="modules/evaluation-engine.js?v=20261214.6"></script>
-<script src="modules/feedback-engine.js?v=20261214.6"></script>
+<script src="ste-core.js?v=20261214.7"></script>
+<script src="data/ste-reference.js?v=20261214.7"></script>
+<script src="data/ste-tajweed-rules.js?v=20261214.7"></script>
+<script src="data/ste-words.js?v=20261214.7"></script>
+<script src="data/ste-words-index.js?v=20261214.7"></script>
+<script src="modules/arabic-text.js?v=20261214.7"></script>
+<script src="modules/rule-sites.js?v=20261214.7"></script>
+<script src="modules/ayah-store.js?v=20261214.7"></script>
+<script src="modules/quran-reference.js?v=20261214.7"></script>
+<script src="modules/tajweed-rules.js?v=20261214.7"></script>
+<script src="modules/audio-dsp.js?v=20261214.7"></script>
+<script src="modules/audio-engine.js?v=20261214.7"></script>
+<script src="modules/ctc-forward.js?v=20261214.7"></script>
+<script src="modules/evidence-engine.js?v=20261214.7"></script>
+<script src="modules/ai-adapter.js?v=20261214.7"></script>
+<script src="modules/timing-engine.js?v=20261214.7"></script>
+<script src="modules/evaluation-engine.js?v=20261214.7"></script>
+<script src="modules/feedback-engine.js?v=20261214.7"></script>
 <script>
 (function () {
   'use strict';
@@ -1112,7 +1112,7 @@
         var e11 = r[1].ok ? r[1].value : null;
         return {
           // which page code answered: a cached old module would say an older build
-          build: '20261214.6',
+          build: '20261214.7',
           adapterApi: Object.keys(adapter).sort(),
           status: st,
           // the model object's own properties and its prototype's functions
@@ -1362,12 +1362,14 @@
       }
       // Say every number the model itself gave, then measure.
       var ctx = evidence.contextBlock ? evidence.contextBlock(context, cal) : null;
-      var setName = 'strict';
+      // The calibration names its own default preset (v4.0: balanced).
+      // Never substitute a UI constant for the model's choice.
+      var setName = cal.default_preset || 'strict';
       if (!ctx) {
         evidenceFailed('ক্যালিব্রেশনে কনটেক্সট ' + JSON.stringify(context) + ' নেই');
         return;
       }
-      $('evSet').textContent = 'strict (ডিফল্ট) • কনটেক্সট ' + ctx.name;
+      $('evSet').textContent = setName + ' (ক্যালিব্রেশনের ডিফল্ট) • কনটেক্সট ' + ctx.name;
 
       var res = evidence.measureSites({
         reference: ref,
@@ -1390,7 +1392,7 @@
       $('evFrames').textContent = res.frames + ' ফ্রেম × ' + res.vocab + ' ক্লাস (৪০ ms), পথের একক ' +
         res.path.length + 'টি';
       $('evSites').textContent = res.siteCount + 'টি সাইট (প্রতিটি ব্যঞ্জন হরফ)';
-      $('evFlags').textContent = res.mustFlag.length + 'টি ফ্ল্যাগ (strict, validated)';
+      $('evFlags').textContent = res.mustFlag.length + 'টি ফ্ল্যাগ (' + res.thresholdSet + ', validated)';
 
       var lines = [];
       lines.push('কনটেক্সট ' + res.context + ' • সেট ' + res.thresholdSet +
@@ -1433,7 +1435,7 @@
       if (res.mustFlag.length) {
         var byClass = {};
         res.mustFlag.forEach(function (f) { byClass[f[1]] = (byClass[f[1]] || 0) + 1; });
-        lines.push('ফ্ল্যাগ (strict): ' + Object.keys(byClass).map(function (k) {
+        lines.push('ফ্ল্যাগ (' + res.thresholdSet + '): ' + Object.keys(byClass).map(function (k) {
           return k + ' ×' + byClass[k];
         }).join(', '));
       } else {
