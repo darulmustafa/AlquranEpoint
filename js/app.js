@@ -34,6 +34,10 @@
     heading: 0,
     sensorOn: false
   };
+  var steAdapter = null;
+  var steModelReady = false;
+  var steBusy = false;
+  var steDisabledBeforeTake = [];
 
   /* ---------------- Helpers ---------------- */
   function $(id) { return document.getElementById(id); }
@@ -65,6 +69,7 @@
 
   /* ---------------- Router ---------------- */
   function showView(name) {
+    if (steBusy && name !== 'reader') { toast('মডেলের take শেষ হওয়া পর্যন্ত এই পাঠেই থাকুন'); return; }
     if (name !== 'reader' && tracker && tracker.listening) tracker.stop();
     document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
     $('view-' + name).classList.add('active');
@@ -230,6 +235,7 @@
      knows how to merge four editions for a surah. Blocks are fetched in
      parallel, then ordered, so a para across three surahs takes one round. */
   function openPara(n) {
+    if (steBusy) { toast('মডেলের take শেষ হওয়া পর্যন্ত অপেক্ষা করুন'); return; }
     if (tracker && tracker.listening) tracker.stop();
     var p = STRUCT && STRUCT.paras[n - 1];
     if (!p) { toast('পারা পাওয়া যায়নি'); return; }
@@ -291,6 +297,7 @@
   var scrollTarget = null;   // ayah number to scroll to after the surah renders
 
   function openSurah(n, ayah) {
+    if (steBusy) { toast('মডেলের take শেষ হওয়া পর্যন্ত অপেক্ষা করুন'); return; }
     if (tracker && tracker.listening) tracker.stop();
     scrollTarget = ayah || null;
     $('readerTitle').textContent = 'লোড হচ্ছে…';
@@ -320,6 +327,7 @@
   }
 
   function openPage(p) {
+    if (steBusy) { toast('মডেলের take শেষ হওয়া পর্যন্ত অপেক্ষা করুন'); return; }
     if (tracker && tracker.listening) tracker.stop();
     scrollTarget = null;
     $('readerTitle').textContent = 'লোড হচ্ছে…';
@@ -835,6 +843,7 @@
   });
 
   function afterLoad() {
+    refreshSteTargets();
     syncReaderChrome();
     $('readerTitle').textContent = state.current.title;
     $('readerSub').textContent = state.current.sub;
@@ -1122,6 +1131,192 @@
   });
   $('transcriptToggle').addEventListener('click', function () {
     $('transcriptPanel').hidden = !$('transcriptPanel').hidden;
+  });
+
+  /* ---------------- Whole-ayah Quran Lab measurement ---------------- */
+  function refreshSteTargets() {
+    var select = $('steMeasureAyah');
+    if (!select) return;
+    var previous = select.value;
+    var ayahs = state.current && Array.isArray(state.current.ayahs) ? state.current.ayahs : [];
+    select.textContent = '';
+    if (!ayahs.length) {
+      var empty = document.createElement('option');
+      empty.textContent = 'আগে কুরআনের পাঠ খুলুন';
+      select.appendChild(empty);
+      select.disabled = true;
+      $('steStartMeasureBtn').disabled = true;
+      return;
+    }
+    ayahs.forEach(function (a) {
+      var option = document.createElement('option');
+      option.value = a.surah + ':' + a.numberInSurah;
+      option.textContent = 'সূরা ' + a.surah + ' • আয়াত ' + a.numberInSurah;
+      select.appendChild(option);
+    });
+    select.disabled = steBusy;
+    var hasPrevious = Array.prototype.some.call(select.options, function (o) { return o.value === previous; });
+    if (hasPrevious) select.value = previous;
+    else if (ayahs.length) select.value = ayahs[0].surah + ':' + ayahs[0].numberInSurah;
+    $('steStartMeasureBtn').disabled = !steModelReady || steBusy;
+  }
+
+  function steStatus(message, isError) {
+    var el = $('steMeasureStatus');
+    el.textContent = message;
+    el.classList.toggle('bad-text', !!isError);
+  }
+
+  function loadQuranLabSdk() {
+    if (window.QuranLab && window.QuranLab.TajweedClient) return Promise.resolve();
+    if (window._steSdkLoading) return window._steSdkLoading;
+    window._steSdkLoading = new Promise(function (resolve, reject) {
+      var urls = ['https://web.quranlab.ai/4/loader.js', 'https://web2.quranlab.ai/4/loader.js'];
+      function tryUrl(index) {
+        if (window.QuranLab && window.QuranLab.TajweedClient) { resolve(); return; }
+        if (index >= urls.length) { reject(new Error('Quran Lab SDK লোড হয়নি — ইন্টারনেট ও script host যাচাই করুন')); return; }
+        var script = document.createElement('script');
+        script.src = urls[index];
+        script.crossOrigin = 'anonymous';
+        script.onload = function () {
+          if (window.QuranLab && window.QuranLab.TajweedClient) resolve();
+          else { script.remove(); tryUrl(index + 1); }
+        };
+        script.onerror = function () { script.remove(); tryUrl(index + 1); };
+        document.head.appendChild(script);
+      }
+      tryUrl(0);
+    }).finally(function () { window._steSdkLoading = null; });
+    return window._steSdkLoading;
+  }
+
+  function setSteBusy(busy) {
+    steBusy = busy;
+    if (busy) {
+      if (tracker && tracker.listening) tracker.stop();
+      // The legacy signal test owns a separate capture loop. Stop it before the
+      // SDK opens its microphone, so this page never requests two mics at once.
+      var audioTest = $('audioTestBtn');
+      if (audioTest && /বন্ধ করুন/.test(audioTest.textContent)) audioTest.click();
+      var ids = ['micBtn', 'audioTestBtn', 'readerBack', 'prevBtn', 'nextBtn', 'steMeasureAyah'];
+      ids.forEach(function (id) {
+        var el = $(id);
+        if (!el) return;
+        steDisabledBeforeTake.push({ element: el, disabled: el.disabled });
+        el.disabled = true;
+      });
+      document.querySelectorAll('.bottom-nav button, #ayahsContainer button').forEach(function (el) {
+        steDisabledBeforeTake.push({ element: el, disabled: el.disabled });
+        el.disabled = true;
+      });
+    } else {
+      steDisabledBeforeTake.forEach(function (item) { item.element.disabled = item.disabled; });
+      steDisabledBeforeTake = [];
+      if (tracker && !tracker.supported) $('micBtn').disabled = true;
+      refreshSteTargets();
+    }
+  }
+
+  $('steLoadModelBtn').addEventListener('click', function () {
+    if (steModelReady) return;
+    var key = $('steMeasureKey').value.trim();
+    if (!key) { steStatus('নিজের Quran Lab web key দিন; key ছাড়া মডেল চালু করা যাবে না।', true); return; }
+    if (!window.isSecureContext) { steStatus('মাইক্রোফোন ও মডেলের জন্য HTTPS আবশ্যক।', true); return; }
+    if (!window.confirm('Quran Lab-এর model ও Quran reference ডাউনলোড হবে (প্রথমবার মডেল প্রায় ৫৫ MB)। পরে আপনি নির্বাচিত আয়াত পড়লে SDK মাইক্রোফোন ব্যবহার করবে। এগোবেন?')) return;
+    $('steLoadModelBtn').disabled = true;
+    steStatus('Quran Lab SDK লোড হচ্ছে…');
+    loadQuranLabSdk().then(function () {
+      steAdapter = window.STEAiAdapter.createQuranLabAdapter({ QuranLab: window.QuranLab, key: key });
+      return steAdapter.load(function (progress) {
+        if (progress && progress.stage) steStatus('মডেল প্রস্তুত হচ্ছে…');
+      });
+    }).then(function () {
+      steStatus('মডেল লোড হয়েছে; ক্যালিব্রেশনসহ Quran reference ডাউনলোড হচ্ছে…');
+      return steAdapter.fetchReference();
+    }).then(function (referenceInfo) {
+      if (!referenceInfo.downloaded) throw new Error('Quran reference ডাউনলোড সম্পূর্ণ হয়নি');
+      steModelReady = true;
+      $('steMeasureKey').value = '';
+      $('steMeasureKey').disabled = true;
+      $('steLoadModelBtn').textContent = 'মডেল প্রস্তুত ✓';
+      $('steLoadModelBtn').disabled = true;
+      $('steStartMeasureBtn').disabled = false;
+      refreshSteTargets();
+      steStatus('প্রস্তুত। নির্বাচিত আয়াতটিই একবার পড়ুন; নীরব বিরতিতে take শেষ হয়ে মাপ দেখাবে।');
+    }).catch(function (err) {
+      $('steLoadModelBtn').disabled = false;
+      var msg = (err && err.code ? err.code + ' — ' : '') + (err && err.message ? err.message : String(err));
+      steStatus('প্রস্তুত করা যায়নি: ' + msg, true);
+      $('steMeasureKey').value = '';
+      steAdapter = null;
+    });
+  });
+
+  function renderSteMeasurement(result) {
+    var box = $('steMeasureResult');
+    box.textContent = '';
+    box.hidden = false;
+    var title = document.createElement('h4');
+    title.textContent = 'মডেল–reference তুলনা সম্পন্ন';
+    box.appendChild(title);
+    var summary = document.createElement('p');
+    summary.textContent = 'সূরা ' + result.recited.surah + ' • আয়াত ' + result.recited.ayah +
+      ' • context ' + result.context + ' • ' + result.thresholdSet +
+      ' preset • ' + result.siteCount + 'টি consonant site মাপা';
+    box.appendChild(summary);
+    var line = document.createElement('p');
+    line.textContent = result.flaggedSiteCount
+      ? result.flaggedSiteCount + 'টি site-এ নির্বাচিত calibrated threshold অতিক্রম করেছে। এটি শুধু মডেলের শোনা sequence ও reference-এর তুলনা; তিলাওয়াতের ভুল বা রায় নয়।'
+      : result.thresholdSet + ' সেটে কোনো সাইটের ফ্ল্যাগ নেই। এটি শুধু মডেল/reference তুলনা; তিলাওয়াতের রায় নয়।';
+    box.appendChild(line);
+    var likelihood = document.createElement('p');
+    likelihood.textContent = 'CTC path likelihood (nats): log_probs ' + result.llLogProbs +
+      ' • inter1_log_probs ' + result.llInter1;
+    box.appendChild(likelihood);
+    var statuses = document.createElement('p');
+    statuses.textContent = 'ক্যালিব্রেশন class status: ' + Object.keys(result.statuses).map(function (key) {
+      return key + ' — ' + (result.statuses[key] || 'not reported');
+    }).join(' • ');
+    box.appendChild(statuses);
+    var note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'মাপ মডেলের live calibration, threshold, fusion weight ও preset থেকে এসেছে। কোনো possible_issue observation বা score তৈরি হয়নি।';
+    box.appendChild(note);
+  }
+
+  $('steStartMeasureBtn').addEventListener('click', function () {
+    if (!steModelReady || !steAdapter || steBusy) return;
+    var parts = $('steMeasureAyah').value.split(':').map(Number);
+    var recited = { surah: parts[0], ayah: parts[1], ayahEnd: parts[1] };
+    if (!Number.isInteger(recited.surah) || !Number.isInteger(recited.ayah)) {
+      steStatus('আগে বর্তমান পাঠ থেকে একটি আয়াত বেছে নিন।', true); return;
+    }
+    if (!window.confirm('মাইক্রোফোনে শুধু সূরা ' + recited.surah + ', আয়াত ' + recited.ayah + ' পড়ুন। SDK নীরব বিরতিতে take শেষ করবে। শুরু করবেন?')) return;
+    $('steMeasureResult').hidden = true;
+    $('steStartMeasureBtn').disabled = true;
+    setSteBusy(true);
+    steStatus('SDK মাইক্রোফোন শুনছে — নির্বাচিত আয়াত পড়ুন; শেষ হলে একটু নীরব থাকুন।');
+    steAdapter.listen({
+      recited: recited,
+      endOnSilenceMs: 2500,
+      onChunk: function (chunk) {
+        steStatus('মডেল take শুনছে… ' + (chunk && chunk.text ? chunk.text : ''));
+      }
+    }).then(function (summary) {
+      steStatus('Take শেষ; whole-take heads ও live calibration দিয়ে তুলনা হচ্ছে…');
+      var evidence = window.STEEvidenceEngine.create({ ctc: window.STECtc });
+      return window.STETakeMeasurement.measure(summary, recited, steAdapter, evidence);
+    }).then(function (result) {
+      renderSteMeasurement(result);
+      steStatus('মাপ সম্পন্ন। এটি model/reference comparison, রায় নয়।');
+    }).catch(function (err) {
+      var msg = (err && err.code ? err.code + ' — ' : '') + (err && err.message ? err.message : String(err));
+      steStatus('মাপ সম্পন্ন হয়নি: ' + msg, true);
+      toast('মডেল মাপ সম্পন্ন হয়নি');
+    }).finally(function () {
+      setSteBusy(false);
+      $('steStartMeasureBtn').disabled = !steModelReady;
+    });
   });
 
   /* ---------------- Location ---------------- */

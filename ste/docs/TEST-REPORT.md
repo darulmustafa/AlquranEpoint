@@ -3,19 +3,21 @@
 **Engine:** Salamot Tajweed Engine v0.5.0
 (Phases 1–9: core · text · rule sites · capture · model adapter · CTC evidence ·
 timing · evaluation · Bengali feedback)
-**Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
+**Runs:** seven engine suites plus the main-app measurement bridge regression suite; plain Node, no npm install
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 157 + 113 + 61 + 44 = 666 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 158 + 113 + 61 + 44 + 15 = 682 checks passed** (exit code 0)
+**Main-app regressions:** `test/mushaf.mainapp.test.js`, `test/para.mainapp.test.js`, `test/highlight.mainapp.test.js`, and `test/ste-measurement.mainapp.test.js` all pass; the last drives the main UI with a fake SDK and no live key.
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **157** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **158** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **113** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
+| `node ste/test/main-integration.test.js` | **15** | live runtime calibration/head/reference pass-through; no score/verdict/observation is created |
 
 Every number below is copied from a run, not typed from memory.
 
@@ -33,8 +35,7 @@ Every number below is copied from a run, not typed from memory.
 | Audio analysis | none | **still none** |
 | Score | `null` | **still `null`** |
 
-Nothing in this phase touched the main app. `git diff --stat` for `index.html`,
-`js/`, `css/`, `quran/`, `data/quran/` is empty.
+That statement described the earlier engine-only milestone. Phase 11 now adds the opt-in whole-ayah measurement card to the main reader; it does not change the existing reader/tracker behavior outside a user-started model take.
 
 ---
 
@@ -1262,20 +1263,19 @@ vowel changed to 31, fused ≈ +11.98 nats against threshold 1.5), 0 window erro
 steps 10–14 (spans on `timing_log_probs`, lengthening, qalqalah, gemination, the
 per-word readout) need the dataset join (`quran-tajweed-phonetics`) for each long
 vowel's class/counts and each geminate letter, which the `model.reference` lookup
-does not carry. The page therefore measures only the two-head site check. No real
-recitation has been scored or flagged yet: the next live sample run will be the
-first time the measurement is computed from the model's actual whole-take heads.
+does not carry. The page therefore measures only the two-head site check. At the time of this earlier note, no real take had been measured. The later live sample recorded below produced a model/reference measurement; it was not a recitation verdict or score.
 
 | Suite | Before | Now |
 |---|---|---|
 | core | 144 | 144 |
 | reference | 91 | 91 |
 | audio | 56 | 56 |
-| ai | 126 | **157** (+31: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
+| ai | 126 | **158** (+32: object vocabulary, live model context exposed by adapter status, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
 | ctc | 50 | **113** (+63: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
 | timing | 61 | 61 |
 | feedback | 44 | 44 |
-| **total** | 572 | **666** |
+| main integration bridge | — | **15** |
+| **total** | 572 | **682** |
 
 
 ### Live calibration received after that run

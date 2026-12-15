@@ -70,7 +70,7 @@ The skill's own field list (`ref/declaration.md`) carries a `status`, `basis` an
 | `client.diagnose()` read and acted on | `diagnose()` + the page's diagnose button |
 | `session.reportRecited` at the end of every take | `listen({ recited })` — and **nothing** is reported when the ayah is unknown |
 | feedback built on the documented engine, not a text diff | `ste/modules/ctc-forward.js` + `ste/modules/evidence-engine.js` |
-| the SDK's own microphone **not** used; the app owns its audio | `ste/modules/audio-engine.js` captures at 16 kHz mono |
+| SDK microphone ownership | main-app measurement pauses the legacy tracker and local signal test before `model.listen()`; on completion they are restored |
 
 ## What is deliberately NOT done
 
@@ -80,22 +80,26 @@ The skill's own field list (`ref/declaration.md`) carries a `status`, `basis` an
 - **No assistant token is stored.** `~/.config/quranlab/assistant-token` belongs to
   the machine that runs the skill; this sandbox cannot write it meaningfully and
   cannot reach the API anyway.
-- **No screen was added to the main app.** The tutorial page is separate by design;
-  integrating it is Phase 11 and needs the owner's permission.
+- **The main reader now has a separate measurement card.** It requires explicit
+  consent, a runtime key and model/reference downloads. It is measurement-only;
+  it does not create observations, verdicts or scores.
 
 ## If you run the skill yourself
 
-The prompt is safe to paste into an assistant **that has internet access**, but
-tell it to stop at step 3: this project already has the SDK wiring (steps 4, 5,
-7 and 8 are implemented and tested), and letting it "add what is missing" would
-rewrite working code. The only thing genuinely missing is the portal registration
-(`POST /v1/setup`) and the key itself.
+The key setup is an owner action: create the origin-restricted web key in the
+Quran Lab portal, then enter it into the main reader only when choosing to run the
+measurement. The code and automated integration tests are already in place; the
+key is not committed, and live-device validation remains a separate requirement.
 
 Simplest path, no assistant needed:
 
-1. `sdk.quranlab.ai` → **Keys** → new **web** key, production, origin
+1. `sdk.quranlab.ai` → **Keys** → create a production **web** key restricted to
    `https://darulmustafa.github.io`.
-2. Open `https://darulmustafa.github.io/AlquranEpoint/ste/ste-test.html`, paste the
-   key into the **AI মডেল** card, press **মডেল লোড করুন** (~55.5 MB, once).
-3. Press **নমুনা ক্লিপে চালান** — a real model output with no microphone — then
-   **diagnose()**.
+2. Open the main app at `https://darulmustafa.github.io/AlquranEpoint/`, open a
+   reader, enter the key in **পুরো আয়াতের মডেল–reference মাপ**, and choose
+   **মডেল প্রস্তুত করুন**. Confirm the model/reference downloads (~55.5 MB first
+   model download).
+3. Select one ayah, choose **নির্বাচিত আয়াত পড়ে মাপুন**, grant microphone
+   access, read that ayah and pause for the SDK's silence cutoff. The card shows
+   a model/reference comparison, not a learner verdict. The integration doesn't
+   persist the key; close/reload loses the entered key.

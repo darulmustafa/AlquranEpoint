@@ -56,6 +56,8 @@ w.fetch = (url) => {
     const n = +sm[1], count = STRUCT.surahs[n - 1].ayahs;
     const payload = [['quran-uthmani', 'text'], ['bn.bengali', 'text'], ['en.sahih', 'text'], ['ar.alafasy', 'audio']]
       .map(([k]) => ({
+        number: n,
+        name: STRUCT.surahs[n - 1].ar,
         edition: { identifier: k, name: STRUCT.surahs[n - 1].ar },
         ayahs: Array.from({ length: count }, (_, i) => ({
           number: n * 1000 + i + 1, numberInSurah: i + 1, juz: 1, page: 1,
@@ -135,6 +137,9 @@ const view = (v) => doc.querySelector('[data-view="' + v + '"]').dispatchEvent(n
   // RULE 2b: the tracker lives here
   check('tracker bar is VISIBLE on the para screen', !doc.getElementById('trackerBar').hidden);
   check('mic button exists and works on the page', !!doc.getElementById('micBtn'));
+  check('main reader exposes the opt-in model/reference measurement panel', !!doc.getElementById('steMeasurePanel'));
+  check('whole-ayah target defaults to the first ayah of this para',
+    doc.getElementById('steMeasureAyah').value === '36:28', doc.getElementById('steMeasureAyah').value);
 
   // the tracker target must be built from the page words, not empty
   // trackerWords is private to app.js; the tracker object holds the same list.

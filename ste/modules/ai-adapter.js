@@ -1072,6 +1072,7 @@
           sdkPresent: !!QuranLab,
           keyPresent: !!key,
           loaded: ready,
+          context: model && typeof model.defaultContext === 'string' ? model.defaultContext : null,
           calibration: calibrationOf()
         };
       },

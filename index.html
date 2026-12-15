@@ -133,6 +133,21 @@
       <p id="transcriptText" class="muted">—</p>
       <p id="extraWords" class="muted"></p>
     </div>
+    <section class="card ste-measure-card" id="steMeasurePanel" aria-labelledby="steMeasureTitle">
+      <h3 class="card-title" id="steMeasureTitle">🔬 পুরো আয়াতের মডেল–reference মাপ</h3>
+      <p class="hint">একটি আয়াত বেছে নিন, তারপর স্পষ্ট সম্মতিতে Quran Lab মডেল চালান। মডেল ও reference প্রথমবার ডাউনলোড হবে (প্রায় ৫৫ MB মডেল); মাইক্রোফোনটি Quran Lab SDK ব্যবহার করবে, আর নীরব বিরতিতে take শেষ হবে। মাপটি মডেলের আউটপুট ও তার নিজস্ব reference-এর তুলনা—রায়, স্কোর বা ভুলের ঘোষণা নয়।</p>
+      <label for="steMeasureAyah">যে আয়াতটি পড়বেন</label>
+      <select id="steMeasureAyah" disabled><option>আগে কুরআনের পাঠ খুলুন</option></select>
+      <label for="steMeasureKey">Quran Lab web key (এই সেশনে ব্যবহার হবে; সংরক্ষণ হবে না)</label>
+      <input id="steMeasureKey" type="password" autocomplete="off" spellcheck="false" placeholder="নিজের darulmustafa.github.io-এর web key দিন"/>
+      <div class="ste-measure-actions">
+        <button class="primary" id="steLoadModelBtn">মডেল প্রস্তুত করুন</button>
+        <button class="primary" id="steStartMeasureBtn" disabled>নির্বাচিত আয়াত পড়ে মাপুন</button>
+      </div>
+      <p id="steMeasureStatus" class="hint" role="status" aria-live="polite">মডেল এখনো লোড হয়নি। আপনার key না থাকলে এই পরীক্ষামূলক মাপ চালু করা যাবে না।</p>
+      <div id="steMeasureResult" class="ste-measure-result" hidden aria-live="polite"></div>
+      <p class="hint ste-privacy-note">এই বৈশিষ্ট্য চালু করলে Quran Lab-এর script/model ও reference এই ব্রাউজারে ডাউনলোড হবে এবং SDK মাইক্রোফোন ব্যবহার করবে। key এই পেজের input থেকে শুধু চলতি সেশনে ব্যবহৃত হয়; অ্যাপে/localStorage-এ লেখা হয় না। নিশ্চিত key ও provider-এর বর্তমান privacy তথ্য যাচাই করেই চালান।</p>
+    </section>
     <div id="trackerHint" class="card hint-card" hidden>
       <div class="card-title">⚠️ মাইক আছে, কিন্তু শব্দ চেনা যাচ্ছে না?</div>
       <ul>
@@ -246,6 +261,10 @@
 <script src="js/madd/features.js"></script>
 <script src="js/madd/runtime.js"></script>
 <script src="js/recitation-analysis.js"></script>
+<script src="ste/modules/ctc-forward.js"></script>
+<script src="ste/modules/evidence-engine.js"></script>
+<script src="ste/modules/ai-adapter.js"></script>
+<script src="ste/modules/take-measurement.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

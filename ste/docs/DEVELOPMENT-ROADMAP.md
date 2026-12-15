@@ -164,12 +164,20 @@ synthetic, and the docs say so.
   rule; recordings with known mistakes to measure recall.
 - Publish both. A rule with a bad false-alarm rate goes back to `unverified`.
 
-## Phase 11 — Integration into AL QURAN KAREEM
+## Phase 11 — Integration into AL QURAN KAREEM ✅ CODE INTEGRATED
 
-- A separate "তাজবিদ টেস্ট" section; the existing tracker keeps the microphone
-  until STE is asked for it (the lock settles the conflict).
-- Existing features untouched: reader, para, page, bookmarks, qibla, prayer
-  times, theme.
+- The main reader now offers a whole-ayah model/reference measurement panel.
+- User selects one ayah, supplies an origin-registered web key at runtime, and
+  explicitly consents before the SDK/model/reference are downloaded.
+- The SDK's own mic take is measured only after it ends; the app uses the
+  finished `session.finish()` heads, live calibration, and model reference.
+- The existing browser speech tracker and local signal test are stopped/disabled
+  while the SDK owns the microphone.
+- Output is a model/reference measurement only: no `possible_issue`, verdict, or
+  score is created. Root-app and bridge regression tests cover this.
+- **Live production use still requires the project owner's valid web key and a
+  real-device smoke test.** Phase 10 expert validation and false-alarm testing
+  are separate unfinished gates; this is not learner-facing tajweed judgement.
 
 ## Phase 12 — Full Quran expansion
 
@@ -184,12 +192,14 @@ Phase 1  ✅ core, modules, sessions, evidence policy, 140 checks
 Phase 2  ◐  all 77 448 words of the Quran + letter segmentation; phoneme ids NOT done
 Phase 3  ◐  11 of 18 rules have text sites (92 145 sites); 7 rules not detected
 Phase 4  ✅  capture + resample + gate, 56 checks; not yet tried on a phone
-Phase 5  ◐  adapter written and tested against a fake; blocked on a web key
-Phase 6  ◐  CTC forward + fusion + thresholds, brute-force verified; no real frames yet
-Phase 7  ◐  timing against the take's own median, 38 checks; no real spans yet
-Phase 8  ◐  evidence strength, no score (asserted); scoring model not started
-Phase 9  ◐  Bengali feedback, sentences tested; no progress comparison
-Phase 10+ ✗  no held-out recordings, no expert review, no app integration
+Phase 5  ◐  adapter wired and live shapes verified; main-app use needs a runtime web key
+Phase 6  ◐  CTC + calibration verified; one live whole-take result seen, not broadly validated
+Phase 7  ◐  timing engine tested; live model timing spans are not yet validated
+Phase 8  ◐  evidence engine never scores; scoring model not started
+Phase 9  ◐  Bengali feedback tested; no progress comparison
+Phase 10  ✗  no held-out recitations or expert review
+Phase 11  ✅  main-app whole-ayah model/reference measurement integrated
+Phase 12  ◐  full-Quran data exists; mobile performance budget not validated
 ```
 
 ## Current blockers, stated plainly
@@ -197,10 +207,10 @@ Phase 10+ ✗  no held-out recordings, no expert review, no app integration
 | Blocker | Owner | Needed by |
 |---|---|---|
 | phonemised reference aligned to the 38-token vocabulary | needs a licensed source; the printed words are not enough | Phase 2 remainder / 6 |
-| Quran Lab web key for the Pages origin | project owner (account) | Phase 5 — the only thing between the adapter and real output |
-| **real `log_probs` frames** | the same web key as Phase 5 | Phase 6 verification |
-| expert review of scoring | a human tajweed teacher | Phase 8 |
-| false-alarm measurements | recordings of correct recitation | Phase 10 |
+| valid Quran Lab web key for the Pages origin, entered at runtime | project owner (account) | enables an actual main-app run; never commit it |
+| Android/low-end device smoke test | project owner/tester | checks mic permission, memory, loading and silence completion |
+| broad `log_probs` evaluation | held-out correct and known-difference recitations | Phase 6/10; one live sample is not validation |
+| expert review and false-alarm measurements | a tajweed teacher + held-out recordings | Phase 10; required before any learner-facing judgement
 
 ## Phase 5 note — first contact with the real model
 

@@ -231,12 +231,22 @@ The gate's limit is written into its own header: a steady loud tone is
 indistinguishable from a held vowel at this level of analysis, and a test asserts
 that known limitation so it cannot be quietly "fixed" into a false claim.
 
-## 7. The app boundary
+## 7. The app boundary and Phase 11 bridge
 
-`index.html`, `js/app.js`, `css/style.css` and `quran/` are **unchanged** by this
-work. `ste/` shares no code with them. When Phase 11 integrates STE, the two
-microphone owners (the existing recitation tracker and STE) will be arbitrated by
-`audio-engine.js`'s single-owner lock — that is why the lock exists already.
+The main reader now loads the pure CTC/evidence modules and
+`ste/modules/take-measurement.js`. Its separate model/reference card lets the user
+choose one ayah, enter a Quran Lab web key transiently, and explicitly load the
+SDK/model/reference. `js/app.js` stops the legacy tracker and signal-test capture
+while the SDK owns the microphone, then waits for the SDK take to end and reads
+only `session.finish()` whole-take heads. The bridge gets the selected ayah's
+units, vocabulary ids, calibration, context and default preset from the loaded
+model/adapter at runtime. It returns a comparison card, never an observation or
+verdict.
+
+The underlying STE test page remains a separate diagnostic surface. The root
+application and test page share the evidence modules but not their user flow.
+A valid web key and real-device checks are still needed to run the production
+main-app path; no key is committed or stored by the page.
 
 ---
 

@@ -3,10 +3,10 @@
 **Version 0.5.0 — Phases 1–9: core · Quran text · rule sites · capture · model adapter ·
 CTC evidence · timing · evaluation · Bengali feedback.**
 
-STE is an engine that will read a learner's Quran recitation and explain it the
-way a tajweed teacher would. It is **not built yet**. Phase 1 built the skeleton,
-the contracts and the honesty rules, and this page tells you exactly what works
-today and what does not.
+STE contains a live, opt-in model/reference measurement path in the main reader,
+but it is **not a validated tajweed judge or teacher-feedback system**. The
+engine test page and the main-app integration have separate purposes; this page
+states what is usable today and what remains unvalidated.
 
 > ### What works right now
 > - An engine with sessions, events, module registration and error codes.
@@ -32,14 +32,17 @@ today and what does not.
 >   proves a slow child and a fast adult get the same verdicts.
 > - **Bengali feedback whose sentences are tested:** no line may accuse, every
 >   line carries its rule's status, and `score` is still `null`.
-> - A separate test page and **464 automated checks**.
+> - A separate engine test page plus a **main-reader model–reference measurement panel**; the integration uses `session.finish()` whole-take heads only.
+> - The main-app panel never creates a score, verdict, or `possible_issue`; it labels the result as a model/reference measurement.
 >
 > ### What does NOT work yet
 > - **The microphone records, but nothing is recognised.** What you say is
 >   captured and gated; no sound is identified, so no tajweed is judged.
-> - **The model is not switched on.** It needs a Quran Lab web key registered to
->   `darulmustafa.github.io`; that key is the project owner's, and the 55.5 MB
->   first download is a decision, not something to fetch silently.
+> - **The live model is opt-in, not preconfigured.** In the main reader, the
+>   learner must enter an origin-registered Quran Lab web key and explicitly
+>   consent to loading the SDK/model/reference. The key is transient and is not
+>   stored by the app. Without the project owner's valid web key, live inference
+>   cannot be exercised; the first model download is about 55.5 MB.
 > - **No score.** `score: null` until an expert-reviewed scoring model exists.
 > - **A rule site is not a finding.** "Ikhfa applies on the word مِن here" is a
 >   fact about the printed text. Whether *you* performed it is not known, and
@@ -59,19 +62,23 @@ python3 -m http.server 8000
 # open  http://localhost:8000/ste/ste-test.html
 ```
 
-The page is standalone: it is not linked from the app, shares no code with it,
-and needs no build step (you can also open the file directly from disk).
+The engine probe page is standalone; the main app now includes a separate
+whole-ayah measurement card in the reader. Both pages use the same STE modules,
+but the probe remains diagnostic-only and is not a substitute for trying the
+main-app flow. HTTPS (or localhost for development) is required for microphone use.
 
 Run the automated checks:
 
 ```bash
-node ste/test/core.test.js       # 143 checks, plain Node, nothing to install
-node ste/test/reference.test.js  # 91 checks on the words and the rule sites
-node ste/test/audio.test.js      # 56 checks on capture — no microphone needed
-node ste/test/ai.test.js         # 41 checks on the adapter — no SDK key needed
-node ste/test/ctc.test.js        # 50 checks on the CTC maths — no model needed
-node ste/test/timing.test.js     # 38 checks on lengthening — no recording needed
-node ste/test/feedback.test.js   # 44 checks on the Bengali sentences
+node ste/test/core.test.js       # 144 checks
+node ste/test/reference.test.js  # 91 checks
+node ste/test/audio.test.js      # 56 checks; browser faked
+node ste/test/ai.test.js         # 158 checks; SDK faked
+node ste/test/ctc.test.js        # 113 checks
+node ste/test/timing.test.js     # 61 checks
+node ste/test/feedback.test.js   # 44 checks
+node ste/test/main-integration.test.js # 15 checks; live model not needed
+node test/ste-measurement.mainapp.test.js # UI flow with fake SDK
 ```
 
 ---
@@ -160,15 +167,19 @@ written from memory.
 - **GitHub Pages cannot host a model server.** If a future phase needs one, that
   is a separate service with its own costs; a static page cannot run it.
 
-## Next
+## Main-app integration and remaining gates
 
-**Integration (Phase 11)** can start: a separate "তাজবিদ টেস্ট" section in the
-app, with the existing recitation tracker and STE arbitrated by the microphone
-lock that has existed since Phase 1. The main app is untouched until that is
-asked for explicitly.
+Phase 11 code integration is complete. In the main reader, open a surah/page/para,
+choose one ayah in **পুরো আয়াতের মডেল–reference মাপ**, enter an origin-registered
+Quran Lab web key, explicitly consent to the downloads, and prepare the model.
+Then read that selected ayah; after the SDK detects silence, the app measures only
+the finished take's CTC heads against the model's own reference and calibration.
+The transient key is not persisted. The existing speech tracker and signal test
+are stopped/disabled during the model take to avoid competing microphone owners.
 
-**What cannot be finished here:** phases 6–7 have verified mathematics but no
-real recitation has been through them, and Phase 10 (expert validation) needs
-held-out recordings and a tajweed teacher. Two decisions belong to the project
-owner — the Quran Lab **web key** for `darulmustafa.github.io`, and approval of
-the 55.5 MB first download on classroom phones.
+The feature is integrated, but it cannot perform a real inference until the
+project owner supplies a valid web key at runtime and a device test succeeds.
+The model's calibrated threshold flags are only model/reference comparisons, not
+learner findings. Expert review, false-alarm evaluation on held-out recitations,
+validated tajweed feedback, and any score remain out of scope and must not be
+implied by this measurement.

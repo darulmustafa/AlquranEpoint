@@ -114,6 +114,7 @@ function makeSdk(opts) {
           model() {
             log.modelCalls++;
             return Promise.resolve({
+              defaultContext: 'live-context',
               calibration: {
                 source: 'the model itself',
                 heads: { attr_ghunna: { status: 'unverified', threshold: 0.61 } },
@@ -201,6 +202,7 @@ function load() {
     eq('the key was passed through', log.key, 'test-key-not-real');
     eq('the model was asked for once', log.modelCalls, 1);
     eq('it reports itself loaded', info.loaded, true);
+    eq('adapter status exposes the loaded model context at runtime', adapter.status().context, 'live-context');
     eq('it reports the token vocabulary it was given', info.tokens, 2);
     eq('it notices the reference data is present', info.hasReference, true);
     eq('and says what kind of thing the reference is', info.referenceType, 'object');

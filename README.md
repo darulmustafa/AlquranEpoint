@@ -111,6 +111,16 @@ accuracy **০.৮৫**। এর মানে পাইপলাইন (ডে�
 প্রমাণিতভাবে চলে; এর মানে **তাজবিদের বিচার প্রমাণিত নয়**। UI-তে তাই
 "সynthetic" সতর্কবার্তা লিখেই দেখানো হয়।
 
+### ঐচ্ছিক Quran Lab whole-ayah measurement
+
+মূল পাঠকের **পুরো আয়াতের মডেল–reference মাপ** কার্ডে ব্যবহারকারী নিজে Quran Lab-এর
+origin-registered web key দিয়ে, ডাউনলোডে সম্মতি জানিয়ে, একটি নির্দিষ্ট আয়াতের
+finished take মাপতে পারেন। প্রথমবার প্রায় ৫৫ MB model download এবং আলাদা reference
+download হয়। Key সংরক্ষিত হয় না। ফলটি কেবল মডেলের শোনা sequence বনাম মডেলের নিজস্ব
+reference-এর calibration-driven তুলনা—এটি তাজবিদের বিচার, `possible_issue`, ভুলের
+অভিযোগ বা স্কোর নয়। Key ছাড়া এই অংশ চালু হবে না; বিশেষজ্ঞ validation ও বাস্তব
+Android পরীক্ষা এখনো বাকি। বিস্তারিত: `ste/docs/PHASE11-INTEGRATION.md`।
+
 আসল তিলাওয়াতের লেবেল পেলে একই কোডে শুধু `--data` বদলাতে হবে — `ml/dataset_spec.md`
 দেখুন। তখনই শুধু তাজবিদের কথা বলা যাবে।
 
