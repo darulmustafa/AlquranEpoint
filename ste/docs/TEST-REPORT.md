@@ -5,14 +5,14 @@
 timing · evaluation · Bengali feedback)
 **Runs:** seven suites, plain Node, no browser, no npm install, works on `file://`
 **Date of this run:** 2026-12-14
-**Result:** **144 + 91 + 56 + 154 + 113 + 61 + 44 = 663 checks passed** (exit code 0)
+**Result:** **144 + 91 + 56 + 156 + 113 + 61 + 44 = 665 checks passed** (exit code 0)
 
 | Suite | Checks | What it gates |
 |---|---|---|
 | `node ste/test/core.test.js` | **144** | the engine contract, the evidence policy, honest refusals |
 | `node ste/test/reference.test.js` | **91** | the 77 448 words and the 92 145 rule sites |
 | `node ste/test/audio.test.js` | **56** | the capture pipeline, through a faked browser |
-| `node ste/test/ai.test.js` | **154** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
+| `node ste/test/ai.test.js` | **156** | the model adapter, through a faked SDK, plus the shapes a live model really gave |
 | `node ste/test/ctc.test.js` | **113** | the CTC forward algorithm (against brute force), window reuse, and the documented check |
 | `node ste/test/timing.test.js` | **61** | lengthening against the take's own median, never a constant |
 | `node ste/test/feedback.test.js` | **44** | the Bengali sentences a learner is allowed to read |
@@ -1271,11 +1271,11 @@ first time the measurement is computed from the model's actual whole-take heads.
 | core | 144 | 144 |
 | reference | 91 | 91 |
 | audio | 56 | 56 |
-| ai | 126 | **154** (+28: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
+| ai | 126 | **156** (+30: object vocabulary, take heads through `finish()`, five heads + `cpu` + `fast`, missing/rejected `finish()`, page stamp + scope fix + evidence card present) |
 | ctc | 50 | **113** (+63: window reuse vs the full forward on 2,640 cases, forward–backward tables, the documented site/alternative/class rules, fusion/clip, strict `>` flag, status gating incl. opt-in and `off`, refusals) |
 | timing | 61 | 61 |
 | feedback | 44 | 44 |
-| **total** | 572 | **663** |
+| **total** | 572 | **665** |
 
 
 ### Live calibration received after that run
@@ -1289,3 +1289,16 @@ model's default. Build 20261214.7 now takes `calibration.default_preset` at runt
 calibration fact, not a value inferred from the repo fixture. The same live probe
 shows `vowel_ins` is `validated` and `gemination` is `off` in `c16_l64`; statuses
 are likewise always read from the model's `.json`.
+
+
+### Probe now reports the evidence result, not just the reference
+
+The user correctly supplied the probe's full reference/calibration JSON, but it did
+not include the take's `session.finish()` heads or the evidence card output. Build
+20261214.8 adds both to the same probe JSON: `takeHeads` is only per-head metadata
+(kind, frame rate, frames, classes, value type/length; **never** the typed-array
+contents), `takeHeadsError` is the adapter's refusal if present, and `evidenceCard`
+contains the badge and visible text. After the sample completes and the evidence
+card finishes, clicking **“রেফারেন্স / প্রমাণ JSON”** now gives one dump with the
+reference, take-head shapes and the card's actual result. This makes a missing
+`finish()` head distinguishable from a failure later in the evidence engine.

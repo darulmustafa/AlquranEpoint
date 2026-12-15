@@ -586,10 +586,10 @@ function load() {
       const localTags = [...pageHtml.matchAll(/<script src="([^"]+)"/g)]
         .map((m) => m[1]).filter((src) => !/^https?:/.test(src));
       ok('every local script on the test page is cache-busted',
-        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.7$/.test(src)),
+        localTags.length >= 18 && localTags.every((src) => /\?v=20261214\.8$/.test(src)),
         localTags.length + ' tags');
       ok('and the probe says which build answered',
-        pageHtml.indexOf("build: '20261214.7'") > -1);
+        pageHtml.indexOf("build: '20261214.8'") > -1);
       ok('the evidence card exists on the page',
         pageHtml.indexOf('id="evOut"') > -1 && pageHtml.indexOf('function evidenceFromTake(') > -1);
       /* timingFromTake lived outside the panel closure and named `adapter`,
@@ -602,6 +602,12 @@ function load() {
       ok('the evidence card uses calibration.default_preset, not a hard-coded strict set',
         pageHtml.indexOf("var setName = cal.default_preset || 'strict'") > -1 &&
         pageHtml.indexOf("var setName = 'strict'") === -1);
+      ok('the probe includes finish() head shapes without serializing arrays',
+        pageHtml.indexOf('takeHeads: takeHeadsSummary()') > -1 &&
+        pageHtml.indexOf('valuesLength: h.values') > -1);
+      ok('the probe includes the evidence card badge and text',
+        pageHtml.indexOf('evidenceCard: evidenceCardSummary()') > -1 &&
+        pageHtml.indexOf("text: body ? body.textContent : null") > -1);
       ok('and the probe awaits the reference before describing it',
         pageHtml.indexOf('Promise.all([') > -1 &&
         pageHtml.indexOf('describe(adapter.expectedUnits(1, 1))') === -1);
